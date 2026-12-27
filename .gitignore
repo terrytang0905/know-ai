@@ -1,0 +1,36 @@
+# Python bytecode, caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Go build binaries & test artifacts
+/services/gateway-sync/bin/
+/services/gateway-sync/gateway
+/services/gateway-sync/gateway-sync
+/bin/
+*.exe
+*.test
+*.out
+
+# Environment & secret files
+.env*
+
+# macOS metadata
+.DS_Store
+._*
+
+# Temporary logs & editor files
+*.log
+*.tmp
+*.swp
+*~

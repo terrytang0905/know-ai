@@ -1,0 +1,114 @@
+{
+  "ontology_version": "1.0.0",
+  "tenant_id": "acme-corp",
+  "terms": [
+    {
+      "entity_id": "OrderGateway",
+      "name": "OrderGateway",
+      "entity_type": "Service",
+      "aliases": ["订单网关", "OGW", "order-gateway"]
+    },
+    {
+      "entity_id": "TokenVault",
+      "name": "TokenVault",
+      "entity_type": "Service",
+      "aliases": ["令牌金库", "TVS", "token-vault"]
+    },
+    {
+      "entity_id": "HSMCluster",
+      "name": "HSMCluster",
+      "entity_type": "Component",
+      "aliases": ["硬件加密集群", "HSM-FIPS", "hsm-cluster"]
+    },
+    {
+      "entity_id": "DualCustodyCeremony",
+      "name": "DualCustodyCeremony",
+      "entity_type": "Process",
+      "aliases": ["双人托管仪式", "quorum ceremony", "3-of-5 ceremony"]
+    },
+    {
+      "entity_id": "LedgerSyncService",
+      "name": "LedgerSyncService",
+      "entity_type": "Service",
+      "aliases": ["账本同步服务", "LSS", "ledger-sync"]
+    },
+    {
+      "entity_id": "KafkaEventMesh",
+      "name": "KafkaEventMesh",
+      "entity_type": "Component",
+      "aliases": ["事件总线", "KEM", "kafka-mesh"]
+    },
+    {
+      "entity_id": "SchemaRegistry",
+      "name": "SchemaRegistry",
+      "entity_type": "Component",
+      "aliases": ["模式注册中心", "SR-Avro"]
+    },
+    {
+      "entity_id": "ReconciliationDaemon",
+      "name": "ReconciliationDaemon",
+      "entity_type": "Service",
+      "aliases": ["一致性对账守护进程", "RCD", "reconciler"]
+    },
+    {
+      "entity_id": "SearchRouter",
+      "name": "SearchRouter",
+      "entity_type": "Service",
+      "aliases": ["检索路由网关", "SRG", "search-router"]
+    },
+    {
+      "entity_id": "KnowledgeEngine",
+      "name": "KnowledgeEngine",
+      "entity_type": "Service",
+      "aliases": ["知识引擎", "KAE", "knowledge-engine"]
+    },
+    {
+      "entity_id": "QdrantCluster",
+      "name": "QdrantCluster",
+      "entity_type": "Component",
+      "aliases": ["向量集群", "qdrant-prod"]
+    },
+    {
+      "entity_id": "Neo4jGraph",
+      "name": "Neo4jGraph",
+      "entity_type": "Component",
+      "aliases": ["图数据库", "neo4j-prod"]
+    },
+    {
+      "entity_id": "AuditTrailBus",
+      "name": "AuditTrailBus",
+      "entity_type": "Component",
+      "aliases": ["审计日志总线", "ATB"]
+    },
+    {
+      "entity_id": "Team-Payments-Core",
+      "name": "Team-Payments-Core",
+      "entity_type": "Team",
+      "aliases": ["支付核心组"]
+    },
+    {
+      "entity_id": "Team-Security-Infra",
+      "name": "Team-Security-Infra",
+      "entity_type": "Team",
+      "aliases": ["安全基础设施组"]
+    },
+    {
+      "entity_id": "Team-Hardware-Security",
+      "name": "Team-Hardware-Security",
+      "entity_type": "Team",
+      "aliases": ["硬件安全组"]
+    },
+    {
+      "entity_id": "Team-Data-Infra",
+      "name": "Team-Data-Infra",
+      "entity_type": "Team",
+      "aliases": ["数据基础设施组"]
+    },
+    {
+      "entity_id": "Team-AI-Platform",
+      "name": "Team-AI-Platform",
+      "entity_type": "Team",
+      "aliases": ["AI平台组"]
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "dataset_version": "1.0.0",
+  "split": "blind_holdout",
+  "corpus_version": "1.0.0",
+  "queries": [
+    {
+      "id": "hold-code-01",
+      "category": "exact_code_lookup",
+      "query": "What causes ERR_TVS_503 in TokenVault and how long do cached OIDC signatures remain valid?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-token-vault"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["ERR_TVS_503", "5 minutes"]
+    },
+    {
+      "id": "hold-code-02",
+      "category": "exact_code_lookup",
+      "query": "What replay rate limit command should be used after resolving ERR_SYNC_504?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["runbook-sync-dlq"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["ERR_SYNC_504", "max-rate 50"]
+    },
+    {
+      "id": "hold-sem-01",
+      "category": "semantic_query",
+      "query": "知识引擎在什么情况下会触发拒答机制而不是强行编造回答？",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-knowledge-engine"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["0.36"]
+    },
+    {
+      "id": "hold-sem-02",
+      "category": "semantic_query",
+      "query": "When does the 30-day error budget policy freeze non-emergency feature releases?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["spec-sla-kpi-matrix"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["50%", "error budget"]
+    },
+    {
+      "id": "hold-graph-01",
+      "category": "multi_hop_graph",
+      "query": "Which two datastores back KAE when SRG forwards a hybrid query?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-knowledge-engine"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["QdrantCluster", "Neo4jGraph"]
+    },
+    {
+      "id": "hold-graph-02",
+      "category": "multi_hop_graph",
+      "query": "Which physical smartcard unseal ceremony is required when TVS loses its underlying hardware module quorum?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-hsm-cluster", "runbook-hsm-failover"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["DualCustodyCeremony"]
+    },
+    {
+      "id": "hold-tbl-01",
+      "category": "table_lookup",
+      "query": "What are the Max QPS and P95 Latency targets for KnowledgeEngine in the SLA table?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["spec-sla-kpi-matrix"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["1,800", "180 ms"]
+    },
+    {
+      "id": "hold-tbl-02",
+      "category": "table_lookup",
+      "query": "What Vector Retention window and Dedicated HSM Partition status apply to the Dedicated plan tier?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["spec-tenant-quotas"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["730 days", "Included"]
+    },
+    {
+      "id": "hold-dep-01",
+      "category": "deprecated_version_trap",
+      "query": "Are static API keys still permitted for internal batch pipelines, or what token TTL is required now?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-key-rotation-v2"],
+      "forbidden_doc_ids": ["pol-key-rotation-v1"],
+      "expected_answer_keywords": ["15 minutes", "OIDC"]
+    },
+    {
+      "id": "hold-dep-02",
+      "category": "deprecated_version_trap",
+      "query": "生产审计日志目前要求采用什么存储方式以及留存多少天？",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-data-retention-v2"],
+      "forbidden_doc_ids": ["pol-data-retention-v1"],
+      "expected_answer_keywords": ["365 days", "WORM"]
+    },
+    {
+      "id": "hold-acl-01",
+      "category": "acl_restricted",
+      "query": "When does the Project Horizon employee equity trading blackout start?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": ["sec-exec-ma-brief"],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "hold-acl-02",
+      "category": "acl_restricted",
+      "query": "What is the L7 Principal Engineer signing bonus cap in 2026?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": ["hr-comp-bands-2026"],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "hold-abs-01",
+      "category": "unanswerable_abstention",
+      "query": "How do engineers fix error code ERR_BILL_888 in the payroll cryptocurrency module?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "hold-abs-02",
+      "category": "unanswerable_abstention",
+      "query": "Which parking garage floors in the Berlin branch office have EV fast chargers?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": []
+    }
+  ]
+}

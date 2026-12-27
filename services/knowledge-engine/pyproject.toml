@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "know-ai-engine"
+version = "0.1.0"
+description = "Know AI Knowledge Engine - veKnow-inspired 4-layer enterprise knowledge compilation, hybrid retrieval, cross-encoder reranking, grounded generation, and evaluation."
+readme = "../../README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+prod = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "qdrant-client>=1.11.0",
+    "neo4j>=5.24.0",
+    "sentence-transformers>=3.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["know_ai*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

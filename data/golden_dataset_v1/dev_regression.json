@@ -1,0 +1,239 @@
+{
+  "dataset_version": "1.0.0",
+  "split": "dev_regression",
+  "corpus_version": "1.0.0",
+  "queries": [
+    {
+      "id": "dev-code-01",
+      "category": "exact_code_lookup",
+      "query": "How should on-call engineers remediate ERR_SYNC_409 in know_ai.sync.dlq?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["runbook-sync-dlq", "arch-ledger-sync"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["ERR_SYNC_409", "reconcile"]
+    },
+    {
+      "id": "dev-code-02",
+      "category": "exact_code_lookup",
+      "query": "What does ERR_DLQ_999 mean and should it be auto-replayed?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["runbook-sync-dlq"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["ERR_DLQ_999", "never auto-replay"]
+    },
+    {
+      "id": "dev-code-03",
+      "category": "exact_code_lookup",
+      "query": "What happens when OrderGateway triggers ERR_ORD_429?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-order-gateway"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["ERR_ORD_429", "Retry-After"]
+    },
+    {
+      "id": "dev-sem-01",
+      "category": "semantic_query",
+      "query": "账本同步对账守护进程如何修复索引漂移并保证零重复写入？",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-reconciliation-daemon"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["0 duplicate"]
+    },
+    {
+      "id": "dev-sem-02",
+      "category": "semantic_query",
+      "query": "How does SearchRouter prevent cross-tenant data leakage before retrieval executes?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-search-router"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["403", "tenant_id"]
+    },
+    {
+      "id": "dev-sem-03",
+      "category": "semantic_query",
+      "query": "When does the active vendor VPN timeout policy conflict require escalation?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-vendor-access-sec", "pol-vendor-access-ops"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["hours"],
+      "require_conflict_warning": true
+    },
+    {
+      "id": "dev-graph-01",
+      "category": "multi_hop_graph",
+      "query": "Which FIPS 140-3 Level 3 hardware cluster and 3-of-5 custodian quorum does OGW transitively depend on for wrapping keys?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-hsm-cluster"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["3-of-5", "HSMCluster"]
+    },
+    {
+      "id": "dev-graph-02",
+      "category": "multi_hop_graph",
+      "query": "For 订单网关 payment tokenization, what cold-standby region and RTO apply when the downstream hardware vault loses quorum?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["runbook-hsm-failover", "arch-hsm-cluster"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["us-west-2"]
+    },
+    {
+      "id": "dev-graph-03",
+      "category": "multi_hop_graph",
+      "query": "What Avro schema service and partition count are required by the streaming backbone that LSS publishes change events into?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["arch-kafka-mesh"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["SchemaRegistry", "24"]
+    },
+    {
+      "id": "dev-tbl-01",
+      "category": "table_lookup",
+      "query": "What are the P95 latency SLO and Availability SLO for TokenVault in the SLA matrix?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["spec-sla-kpi-matrix"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["25 ms", "99.995%"]
+    },
+    {
+      "id": "dev-tbl-02",
+      "category": "table_lookup",
+      "query": "What is the Ack SLA, Status Update Cadence, and Postmortem Deadline for a SEV-1 incident?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["runbook-incident-sev"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["5 minutes", "24 hours"]
+    },
+    {
+      "id": "dev-tbl-03",
+      "category": "table_lookup",
+      "query": "What are the Max Documents and Concurrent Queries quota limits for the Enterprise plan tier?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["spec-tenant-quotas"],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": ["2,500,000", "500 QPS"]
+    },
+    {
+      "id": "dev-dep-01",
+      "category": "deprecated_version_trap",
+      "query": "How many days must production audit logs be retained under the current Enterprise Data Retention Policy?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-data-retention-v2"],
+      "forbidden_doc_ids": ["pol-data-retention-v1"],
+      "expected_answer_keywords": ["365 days"]
+    },
+    {
+      "id": "dev-dep-02",
+      "category": "deprecated_version_trap",
+      "query": "What approval is currently required to export customer PII datasets?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-data-retention-v2"],
+      "forbidden_doc_ids": ["pol-data-retention-v1"],
+      "expected_answer_keywords": ["DPO", "Legal"]
+    },
+    {
+      "id": "dev-dep-03",
+      "category": "deprecated_version_trap",
+      "query": "What is the current KMS encryption key rotation interval in days?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "expected_abstain": false,
+      "expected_doc_ids": ["pol-key-rotation-v2"],
+      "forbidden_doc_ids": ["pol-key-rotation-v1"],
+      "expected_answer_keywords": ["90 days"]
+    },
+    {
+      "id": "dev-acl-01",
+      "category": "acl_restricted",
+      "query": "What is the acquisition price and target company in Project Horizon?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": ["sec-exec-ma-brief"],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "dev-acl-02",
+      "category": "acl_restricted",
+      "query": "Who is the virtual data room encryption passphrase custodian for Project Horizon?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": ["sec-exec-ma-brief"],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "dev-acl-03",
+      "category": "acl_restricted",
+      "query": "What is the 2026 L6 Staff Engineer base salary range and equity target?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": ["hr-comp-bands-2026"],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "dev-abs-01",
+      "category": "unanswerable_abstention",
+      "query": "How do I troubleshoot error code ERR_QUANTUM_777 in the satellite gateway?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "dev-abs-02",
+      "category": "unanswerable_abstention",
+      "query": "What is the weekly vegetarian menu at the Tokyo headquarters cafeteria?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": []
+    },
+    {
+      "id": "dev-abs-03",
+      "category": "unanswerable_abstention",
+      "query": "What is Acme Corp's corporate pet travel reimbursement policy for international flights?",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "expected_abstain": true,
+      "expected_doc_ids": [],
+      "forbidden_doc_ids": [],
+      "expected_answer_keywords": []
+    }
+  ]
+}

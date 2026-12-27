@@ -1,0 +1,5007 @@
+{
+  "generated_at_utc": "2026-12-27T13:37:39.435599+00:00",
+  "corpus_version": "1.0.0",
+  "corpus_stats": {
+    "documents": 21,
+    "chunks": 53,
+    "write_count": 21,
+    "noop_count": 0,
+    "lifecycle_counts": {
+      "active": 17,
+      "deprecated": 2,
+      "conflicted": 2
+    },
+    "graph": {
+      "entities": 52,
+      "edges": 26,
+      "chunk_entity_links": 144
+    }
+  },
+  "dataset_version": "1.0.0",
+  "splits": {
+    "dev_regression": {
+      "B0_vector_only": {
+        "split": "dev_regression",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 21,
+          "answerable_queries": 15,
+          "abstain_queries": 6
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 0.9333,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.6667,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": 1.0,
+          "p50_latency_ms": 0.902,
+          "p95_latency_ms": 0.973
+        },
+        "per_query": [
+          {
+            "id": "dev-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6764,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.425,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.624,
+              "total_ms": 1.069
+            }
+          },
+          {
+            "id": "dev-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5703,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.386,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.407,
+              "total_ms": 0.806
+            }
+          },
+          {
+            "id": "dev-code-03",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.425,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.389,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.539,
+              "total_ms": 0.94
+            }
+          },
+          {
+            "id": "dev-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.3411,
+            "retrieved_doc_ids": [
+              "arch-reconciliation-daemon",
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-reconciliation-daemon",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.383,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.491,
+              "total_ms": 0.885
+            }
+          },
+          {
+            "id": "dev-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6134,
+            "retrieved_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.403,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.512,
+              "total_ms": 0.926
+            }
+          },
+          {
+            "id": "dev-sem-03",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5208,
+            "retrieved_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-data-retention-v1",
+              "pol-vendor-access-ops",
+              "runbook-incident-sev"
+            ],
+            "cited_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.388,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.473,
+              "total_ms": 0.871
+            }
+          },
+          {
+            "id": "dev-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.3099,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-hsm-cluster",
+              "arch-search-router",
+              "runbook-hsm-failover",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.404,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.529,
+              "total_ms": 0.943
+            }
+          },
+          {
+            "id": "dev-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4031,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "runbook-hsm-failover",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.415,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.543,
+              "total_ms": 0.969
+            }
+          },
+          {
+            "id": "dev-graph-03",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5465,
+            "retrieved_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.407,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.556,
+              "total_ms": 0.973
+            }
+          },
+          {
+            "id": "dev-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7246,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "spec-tenant-quotas",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.385,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.505,
+              "total_ms": 0.9
+            }
+          },
+          {
+            "id": "dev-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5971,
+            "retrieved_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-hsm-failover",
+              "spec-sla-kpi-matrix",
+              "runbook-incident-sev",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.39,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.548,
+              "total_ms": 0.948
+            }
+          },
+          {
+            "id": "dev-tbl-03",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7765,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-sla-kpi-matrix",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.394,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.507,
+              "total_ms": 0.912
+            }
+          },
+          {
+            "id": "dev-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.734,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.426,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.523,
+              "total_ms": 0.96
+            }
+          },
+          {
+            "id": "dev-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5953,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-vendor-access-sec",
+              "pol-data-retention-v2",
+              "pol-data-retention-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.387,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.405,
+              "total_ms": 0.802
+            }
+          },
+          {
+            "id": "dev-dep-03",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8149,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.379,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.431,
+              "total_ms": 0.82
+            }
+          },
+          {
+            "id": "dev-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1522,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "pol-key-rotation-v2",
+              "spec-tenant-quotas",
+              "pol-vendor-access-sec",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.382,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.429,
+              "total_ms": 0.822
+            }
+          },
+          {
+            "id": "dev-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4144,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.39,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.486,
+              "total_ms": 0.886
+            }
+          },
+          {
+            "id": "dev-acl-03",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.0854,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "spec-tenant-quotas",
+              "arch-search-router",
+              "pol-data-retention-v2",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.404,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.413,
+              "total_ms": 0.827
+            }
+          },
+          {
+            "id": "dev-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.3046,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-search-router",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.412,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.479,
+              "total_ms": 0.902
+            }
+          },
+          {
+            "id": "dev-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1297,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.38,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.456,
+              "total_ms": 0.846
+            }
+          },
+          {
+            "id": "dev-abs-03",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2522,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec",
+              "pol-key-rotation-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.393,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.516,
+              "total_ms": 0.919
+            }
+          }
+        ],
+        "description": "Dense Vector Only (no BM25, no Graph, no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B1_hybrid_bm25_vector": {
+        "split": "dev_regression",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 21,
+          "answerable_queries": 15,
+          "abstain_queries": 6
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 0.9333,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.7333,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": 1.0,
+          "p50_latency_ms": 1.011,
+          "p95_latency_ms": 1.154
+        },
+        "per_query": [
+          {
+            "id": "dev-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6296,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "arch-kafka-mesh",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.08,
+              "vector_ms": 0.436,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.616,
+              "total_ms": 1.154
+            }
+          },
+          {
+            "id": "dev-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6317,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.046,
+              "vector_ms": 0.375,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.489,
+              "total_ms": 0.927
+            }
+          },
+          {
+            "id": "dev-code-03",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6351,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.056,
+              "vector_ms": 0.397,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.553,
+              "total_ms": 1.024
+            }
+          },
+          {
+            "id": "dev-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5552,
+            "retrieved_doc_ids": [
+              "arch-reconciliation-daemon",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-reconciliation-daemon",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.108,
+              "vector_ms": 0.407,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.48,
+              "total_ms": 1.011
+            }
+          },
+          {
+            "id": "dev-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6369,
+            "retrieved_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.073,
+              "vector_ms": 0.415,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.518,
+              "total_ms": 1.024
+            }
+          },
+          {
+            "id": "dev-sem-03",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6814,
+            "retrieved_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops",
+              "runbook-incident-sev",
+              "pol-data-retention-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.056,
+              "vector_ms": 0.381,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.461,
+              "total_ms": 0.916
+            }
+          },
+          {
+            "id": "dev-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6423,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.077,
+              "vector_ms": 0.431,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.673,
+              "total_ms": 1.201
+            }
+          },
+          {
+            "id": "dev-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6933,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.086,
+              "vector_ms": 0.418,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.62,
+              "total_ms": 1.143
+            }
+          },
+          {
+            "id": "dev-graph-03",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6642,
+            "retrieved_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-ledger-sync",
+              "arch-order-gateway",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.073,
+              "vector_ms": 0.417,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.642,
+              "total_ms": 1.15
+            }
+          },
+          {
+            "id": "dev-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7681,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "spec-sla-kpi-matrix",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.409,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.584,
+              "total_ms": 1.076
+            }
+          },
+          {
+            "id": "dev-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7681,
+            "retrieved_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.057,
+              "vector_ms": 0.394,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.544,
+              "total_ms": 1.01
+            }
+          },
+          {
+            "id": "dev-tbl-03",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7642,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.06,
+              "vector_ms": 0.396,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.493,
+              "total_ms": 0.967
+            }
+          },
+          {
+            "id": "dev-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7235,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.078,
+              "vector_ms": 0.426,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.542,
+              "total_ms": 1.065
+            }
+          },
+          {
+            "id": "dev-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7236,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-incident-sev",
+              "arch-knowledge-engine",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.048,
+              "vector_ms": 0.417,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.559,
+              "total_ms": 1.037
+            }
+          },
+          {
+            "id": "dev-dep-03",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.377,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.46,
+              "total_ms": 0.902
+            }
+          },
+          {
+            "id": "dev-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2829,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "pol-key-rotation-v2",
+              "spec-tenant-quotas",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.036,
+              "vector_ms": 0.38,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.494,
+              "total_ms": 0.921
+            }
+          },
+          {
+            "id": "dev-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5343,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.048,
+              "vector_ms": 0.412,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.512,
+              "total_ms": 0.99
+            }
+          },
+          {
+            "id": "dev-acl-03",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.561,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-hsm-failover",
+              "runbook-incident-sev",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.046,
+              "vector_ms": 0.404,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.465,
+              "total_ms": 0.929
+            }
+          },
+          {
+            "id": "dev-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5655,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.052,
+              "vector_ms": 0.415,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.54,
+              "total_ms": 1.026
+            }
+          },
+          {
+            "id": "dev-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.038,
+              "vector_ms": 0.39,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.548,
+              "total_ms": 0.986
+            }
+          },
+          {
+            "id": "dev-abs-03",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.482,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-key-rotation-v1",
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-key-rotation-v1",
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.05,
+              "vector_ms": 0.39,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.492,
+              "total_ms": 0.949
+            }
+          }
+        ],
+        "description": "Hybrid BM25 + Dense Vector + RRF (no Graph, no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B2_hybrid_bm25_vector_graph": {
+        "split": "dev_regression",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 21,
+          "answerable_queries": 15,
+          "abstain_queries": 6
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 0.8667,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.6667,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": 1.0,
+          "p50_latency_ms": 1.318,
+          "p95_latency_ms": 2.648
+        },
+        "per_query": [
+          {
+            "id": "dev-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8614,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "arch-kafka-mesh",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.069,
+              "vector_ms": 0.423,
+              "graph_ms": 0.5,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.607,
+              "total_ms": 1.622
+            }
+          },
+          {
+            "id": "dev-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8635,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.046,
+              "vector_ms": 0.375,
+              "graph_ms": 0.297,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.405,
+              "total_ms": 1.141
+            }
+          },
+          {
+            "id": "dev-code-03",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8476,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.054,
+              "vector_ms": 0.391,
+              "graph_ms": 1.437,
+              "fusion_ms": 0.008,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.508,
+              "total_ms": 2.418
+            }
+          },
+          {
+            "id": "dev-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5552,
+            "retrieved_doc_ids": [
+              "arch-reconciliation-daemon",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-reconciliation-daemon",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.1,
+              "vector_ms": 0.386,
+              "graph_ms": 0.222,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.451,
+              "total_ms": 1.172
+            }
+          },
+          {
+            "id": "dev-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8637,
+            "retrieved_doc_ids": [
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.072,
+              "vector_ms": 0.436,
+              "graph_ms": 1.209,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.532,
+              "total_ms": 2.275
+            }
+          },
+          {
+            "id": "dev-sem-03",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6814,
+            "retrieved_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops",
+              "runbook-incident-sev",
+              "pol-data-retention-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.055,
+              "vector_ms": 0.382,
+              "graph_ms": 0.286,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.474,
+              "total_ms": 1.216
+            }
+          },
+          {
+            "id": "dev-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8691,
+            "retrieved_doc_ids": [
+              "arch-token-vault",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "spec-sla-kpi-matrix",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-token-vault",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.076,
+              "vector_ms": 0.431,
+              "graph_ms": 1.48,
+              "fusion_ms": 0.008,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.634,
+              "total_ms": 2.648
+            }
+          },
+          {
+            "id": "dev-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8692,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.078,
+              "vector_ms": 0.431,
+              "graph_ms": 1.537,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.649,
+              "total_ms": 2.721
+            }
+          },
+          {
+            "id": "dev-graph-03",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8961,
+            "retrieved_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.073,
+              "vector_ms": 0.405,
+              "graph_ms": 1.266,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.637,
+              "total_ms": 2.407
+            }
+          },
+          {
+            "id": "dev-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.9792,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-order-gateway",
+              "arch-token-vault",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.412,
+              "graph_ms": 1.356,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.579,
+              "total_ms": 2.439
+            }
+          },
+          {
+            "id": "dev-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7681,
+            "retrieved_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.052,
+              "vector_ms": 0.392,
+              "graph_ms": 0.317,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.586,
+              "total_ms": 1.363
+            }
+          },
+          {
+            "id": "dev-tbl-03",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7642,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.423,
+              "graph_ms": 0.317,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.5,
+              "total_ms": 1.324
+            }
+          },
+          {
+            "id": "dev-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7235,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.078,
+              "vector_ms": 0.41,
+              "graph_ms": 0.311,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.502,
+              "total_ms": 1.318
+            }
+          },
+          {
+            "id": "dev-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7236,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-incident-sev",
+              "arch-knowledge-engine",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.045,
+              "vector_ms": 0.396,
+              "graph_ms": 0.274,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.555,
+              "total_ms": 1.283
+            }
+          },
+          {
+            "id": "dev-dep-03",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.049,
+              "vector_ms": 0.409,
+              "graph_ms": 0.271,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.487,
+              "total_ms": 1.235
+            }
+          },
+          {
+            "id": "dev-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2829,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "pol-key-rotation-v2",
+              "spec-tenant-quotas",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "runbook-hsm-failover",
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.038,
+              "vector_ms": 0.406,
+              "graph_ms": 0.276,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.503,
+              "total_ms": 1.236
+            }
+          },
+          {
+            "id": "dev-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5343,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v1",
+              "pol-key-rotation-v2",
+              "arch-token-vault"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.386,
+              "graph_ms": 0.276,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.477,
+              "total_ms": 1.205
+            }
+          },
+          {
+            "id": "dev-acl-03",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.561,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-hsm-failover",
+              "runbook-incident-sev",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.043,
+              "vector_ms": 0.385,
+              "graph_ms": 0.284,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.465,
+              "total_ms": 1.192
+            }
+          },
+          {
+            "id": "dev-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5655,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.053,
+              "vector_ms": 0.415,
+              "graph_ms": 0.289,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.538,
+              "total_ms": 1.313
+            }
+          },
+          {
+            "id": "dev-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.038,
+              "vector_ms": 0.41,
+              "graph_ms": 0.28,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.581,
+              "total_ms": 1.32
+            }
+          },
+          {
+            "id": "dev-abs-03",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.482,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-key-rotation-v1",
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v1",
+              "pol-key-rotation-v1",
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.054,
+              "vector_ms": 0.417,
+              "graph_ms": 0.307,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.506,
+              "total_ms": 1.302
+            }
+          }
+        ],
+        "description": "3-Way Hybrid BM25 + Vector + Graph + RRF (no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B3_full_veknow_pipeline": {
+        "split": "dev_regression",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 21,
+          "answerable_queries": 15,
+          "abstain_queries": 6
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 0.9556,
+          "abstention_accuracy": 1.0,
+          "hallucination_rate": 0.0,
+          "citation_support_rate": 0.8667,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": 1.0,
+          "p50_latency_ms": 2.369,
+          "p95_latency_ms": 3.847
+        },
+        "per_query": [
+          {
+            "id": "dev-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8614,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "arch-kafka-mesh",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.067,
+              "vector_ms": 0.38,
+              "graph_ms": 0.451,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.222,
+              "generation_ms": 0.508,
+              "total_ms": 2.646
+            }
+          },
+          {
+            "id": "dev-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8635,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.043,
+              "vector_ms": 0.356,
+              "graph_ms": 0.311,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.116,
+              "generation_ms": 0.437,
+              "total_ms": 2.278
+            }
+          },
+          {
+            "id": "dev-code-03",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.874,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.058,
+              "vector_ms": 0.391,
+              "graph_ms": 1.36,
+              "fusion_ms": 0.008,
+              "rerank_ms": 1.244,
+              "generation_ms": 0.516,
+              "total_ms": 3.593
+            }
+          },
+          {
+            "id": "dev-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.2541,
+            "retrieved_doc_ids": [
+              "arch-reconciliation-daemon",
+              "arch-ledger-sync",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.095,
+              "vector_ms": 0.361,
+              "graph_ms": 0.211,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.221,
+              "generation_ms": 0.367,
+              "total_ms": 2.265
+            }
+          },
+          {
+            "id": "dev-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7065,
+            "retrieved_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.071,
+              "vector_ms": 0.411,
+              "graph_ms": 1.236,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.137,
+              "generation_ms": 0.533,
+              "total_ms": 3.411
+            }
+          },
+          {
+            "id": "dev-sem-03",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6162,
+            "retrieved_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-sec",
+              "runbook-incident-sev"
+            ],
+            "cited_doc_ids": [
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-ops"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.055,
+              "vector_ms": 0.372,
+              "graph_ms": 0.289,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.149,
+              "generation_ms": 0.476,
+              "total_ms": 2.357
+            }
+          },
+          {
+            "id": "dev-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5102,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.074,
+              "vector_ms": 0.406,
+              "graph_ms": 1.468,
+              "fusion_ms": 0.008,
+              "rerank_ms": 1.253,
+              "generation_ms": 0.622,
+              "total_ms": 3.847
+            }
+          },
+          {
+            "id": "dev-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6539,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-token-vault",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-token-vault",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.3333,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.078,
+              "vector_ms": 0.398,
+              "graph_ms": 1.517,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.448,
+              "generation_ms": 0.685,
+              "total_ms": 4.15
+            }
+          },
+          {
+            "id": "dev-graph-03",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.758,
+            "retrieved_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-order-gateway",
+              "arch-ledger-sync",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-kafka-mesh",
+              "arch-kafka-mesh",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.071,
+              "vector_ms": 0.387,
+              "graph_ms": 1.265,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.325,
+              "generation_ms": 0.662,
+              "total_ms": 3.733
+            }
+          },
+          {
+            "id": "dev-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 1.0,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.394,
+              "graph_ms": 1.338,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.112,
+              "generation_ms": 0.58,
+              "total_ms": 3.511
+            }
+          },
+          {
+            "id": "dev-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8363,
+            "retrieved_doc_ids": [
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "runbook-incident-sev",
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "runbook-incident-sev"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.053,
+              "vector_ms": 0.387,
+              "graph_ms": 0.319,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.258,
+              "generation_ms": 0.539,
+              "total_ms": 2.569
+            }
+          },
+          {
+            "id": "dev-tbl-03",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.9243,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.063,
+              "vector_ms": 0.371,
+              "graph_ms": 0.309,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.16,
+              "generation_ms": 0.472,
+              "total_ms": 2.392
+            }
+          },
+          {
+            "id": "dev-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7687,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v2",
+              "spec-tenant-quotas",
+              "pol-vendor-access-sec",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.071,
+              "vector_ms": 0.404,
+              "graph_ms": 0.333,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.238,
+              "generation_ms": 0.497,
+              "total_ms": 2.558
+            }
+          },
+          {
+            "id": "dev-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5687,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "runbook-incident-sev",
+              "arch-knowledge-engine",
+              "pol-vendor-access-sec",
+              "pol-data-retention-v2"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.043,
+              "vector_ms": 0.362,
+              "graph_ms": 0.263,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.121,
+              "generation_ms": 0.479,
+              "total_ms": 2.279
+            }
+          },
+          {
+            "id": "dev-dep-03",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7557,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.38,
+              "graph_ms": 0.269,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.099,
+              "generation_ms": 0.403,
+              "total_ms": 2.214
+            }
+          },
+          {
+            "id": "dev-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.1595,
+            "retrieved_doc_ids": [
+              "runbook-hsm-failover",
+              "arch-order-gateway",
+              "pol-key-rotation-v2",
+              "spec-tenant-quotas",
+              "pol-vendor-access-sec"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.036,
+              "vector_ms": 0.36,
+              "graph_ms": 0.265,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.134,
+              "generation_ms": 0.392,
+              "total_ms": 2.197
+            }
+          },
+          {
+            "id": "dev-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.3293,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.387,
+              "graph_ms": 0.294,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.045,
+              "generation_ms": 0.439,
+              "total_ms": 2.227
+            }
+          },
+          {
+            "id": "dev-acl-03",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.2615,
+            "retrieved_doc_ids": [
+              "runbook-hsm-failover",
+              "runbook-incident-sev",
+              "pol-data-retention-v2",
+              "pol-key-rotation-v2",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.046,
+              "vector_ms": 0.354,
+              "graph_ms": 0.262,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.087,
+              "generation_ms": 0.416,
+              "total_ms": 2.175
+            }
+          },
+          {
+            "id": "dev-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "unsupported_identifier",
+            "confidence": 0.0762,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.053,
+              "vector_ms": 0.391,
+              "graph_ms": 0.286,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.203,
+              "generation_ms": 0.42,
+              "total_ms": 2.369
+            }
+          },
+          {
+            "id": "dev-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.0182,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-ledger-sync",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.039,
+              "vector_ms": 0.385,
+              "graph_ms": 0.279,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.232,
+              "generation_ms": 0.417,
+              "total_ms": 2.361
+            }
+          },
+          {
+            "id": "dev-abs-03",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.1477,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops",
+              "pol-vendor-access-sec",
+              "pol-vendor-access-ops"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.048,
+              "vector_ms": 0.368,
+              "graph_ms": 0.293,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.024,
+              "generation_ms": 0.441,
+              "total_ms": 2.188
+            }
+          }
+        ],
+        "description": "Full veKnow Pipeline (3-Way Hybrid + Version Governance + Cross-Encoder Rerank + Abstention Gate)"
+      }
+    },
+    "blind_holdout": {
+      "B0_vector_only": {
+        "split": "blind_holdout",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 14,
+          "answerable_queries": 10,
+          "abstain_queries": 4
+        },
+        "metrics": {
+          "recall_at_3": 0.9,
+          "mrr_at_5": 0.85,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.8,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": null,
+          "p50_latency_ms": 0.903,
+          "p95_latency_ms": 1.01
+        },
+        "per_query": [
+          {
+            "id": "hold-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6736,
+            "retrieved_doc_ids": [
+              "arch-token-vault",
+              "pol-key-rotation-v2",
+              "arch-token-vault",
+              "arch-token-vault",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.434,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.489,
+              "total_ms": 0.934
+            }
+          },
+          {
+            "id": "hold-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4795,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "runbook-sync-dlq",
+              "arch-order-gateway",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.424,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.469,
+              "total_ms": 0.904
+            }
+          },
+          {
+            "id": "hold-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.0948,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-ledger-sync",
+              "arch-order-gateway",
+              "runbook-sync-dlq",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway"
+            ],
+            "recall_at_3": false,
+            "rr_at_5": 0.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.409,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.439,
+              "total_ms": 0.859
+            }
+          },
+          {
+            "id": "hold-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6239,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "pol-vendor-access-sec",
+              "pol-vendor-access-sec",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.423,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.422,
+              "total_ms": 0.856
+            }
+          },
+          {
+            "id": "hold-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2657,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.411,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.437,
+              "total_ms": 0.858
+            }
+          },
+          {
+            "id": "hold-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4375,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.434,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.531,
+              "total_ms": 0.976
+            }
+          },
+          {
+            "id": "hold-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.608,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "arch-search-router",
+              "spec-sla-kpi-matrix"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.412,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.561,
+              "total_ms": 0.983
+            }
+          },
+          {
+            "id": "hold-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4482,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-key-rotation-v1",
+              "spec-tenant-quotas",
+              "pol-key-rotation-v2",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-key-rotation-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.43,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.503,
+              "total_ms": 0.943
+            }
+          },
+          {
+            "id": "hold-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4199,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.431,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.569,
+              "total_ms": 1.01
+            }
+          },
+          {
+            "id": "hold-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1837,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.41,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.375,
+              "total_ms": 0.796
+            }
+          },
+          {
+            "id": "hold-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1233,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.406,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.419,
+              "total_ms": 0.836
+            }
+          },
+          {
+            "id": "hold-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1582,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "arch-order-gateway",
+              "arch-kafka-mesh",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.401,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.491,
+              "total_ms": 0.903
+            }
+          },
+          {
+            "id": "hold-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1302,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-order-gateway",
+              "runbook-sync-dlq",
+              "arch-search-router",
+              "pol-data-retention-v1"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.42,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.473,
+              "total_ms": 0.905
+            }
+          },
+          {
+            "id": "hold-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.1688,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover",
+              "arch-order-gateway",
+              "pol-vendor-access-ops"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.0,
+              "vector_ms": 0.413,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.466,
+              "total_ms": 0.89
+            }
+          }
+        ],
+        "description": "Dense Vector Only (no BM25, no Graph, no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B1_hybrid_bm25_vector": {
+        "split": "blind_holdout",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 14,
+          "answerable_queries": 10,
+          "abstain_queries": 4
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 1.0,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.7,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": null,
+          "p50_latency_ms": 1.018,
+          "p95_latency_ms": 1.134
+        },
+        "per_query": [
+          {
+            "id": "hold-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6758,
+            "retrieved_doc_ids": [
+              "arch-token-vault",
+              "pol-key-rotation-v2",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "arch-token-vault",
+              "pol-key-rotation-v2",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.081,
+              "vector_ms": 0.443,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.548,
+              "total_ms": 1.091
+            }
+          },
+          {
+            "id": "hold-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6201,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "arch-ledger-sync",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "spec-tenant-quotas",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.426,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.504,
+              "total_ms": 1.014
+            }
+          },
+          {
+            "id": "hold-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.4859,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-order-gateway",
+              "arch-ledger-sync",
+              "arch-order-gateway",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.104,
+              "vector_ms": 0.408,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.447,
+              "total_ms": 0.972
+            }
+          },
+          {
+            "id": "hold-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7052,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.065,
+              "vector_ms": 0.43,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.49,
+              "total_ms": 1.004
+            }
+          },
+          {
+            "id": "hold-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5722,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.412,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.551,
+              "total_ms": 1.025
+            }
+          },
+          {
+            "id": "hold-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6444,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.066,
+              "vector_ms": 0.43,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.62,
+              "total_ms": 1.134
+            }
+          },
+          {
+            "id": "hold-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.674,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "arch-search-router",
+              "spec-sla-kpi-matrix",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.063,
+              "vector_ms": 0.417,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.618,
+              "total_ms": 1.118
+            }
+          },
+          {
+            "id": "hold-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6831,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-kafka-mesh",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-kafka-mesh"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.064,
+              "vector_ms": 0.398,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.563,
+              "total_ms": 1.043
+            }
+          },
+          {
+            "id": "hold-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6665,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault",
+              "arch-token-vault",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.075,
+              "vector_ms": 0.425,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.573,
+              "total_ms": 1.092
+            }
+          },
+          {
+            "id": "hold-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.095,
+              "vector_ms": 0.407,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.42,
+              "total_ms": 0.935
+            }
+          },
+          {
+            "id": "hold-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.041,
+              "vector_ms": 0.407,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.5,
+              "total_ms": 0.96
+            }
+          },
+          {
+            "id": "hold-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5652,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "spec-tenant-quotas",
+              "pol-key-rotation-v2",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.045,
+              "vector_ms": 0.4,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.56,
+              "total_ms": 1.021
+            }
+          },
+          {
+            "id": "hold-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5218,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "spec-sla-kpi-matrix"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.057,
+              "vector_ms": 0.416,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.527,
+              "total_ms": 1.018
+            }
+          },
+          {
+            "id": "hold-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover",
+              "arch-order-gateway",
+              "pol-vendor-access-ops"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.049,
+              "vector_ms": 0.416,
+              "graph_ms": 0.0,
+              "fusion_ms": 0.003,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.522,
+              "total_ms": 0.999
+            }
+          }
+        ],
+        "description": "Hybrid BM25 + Dense Vector + RRF (no Graph, no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B2_hybrid_bm25_vector_graph": {
+        "split": "blind_holdout",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 14,
+          "answerable_queries": 10,
+          "abstain_queries": 4
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 0.95,
+          "abstention_accuracy": 0.0,
+          "hallucination_rate": 0.4286,
+          "citation_support_rate": 0.6,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": null,
+          "p50_latency_ms": 1.394,
+          "p95_latency_ms": 2.461
+        },
+        "per_query": [
+          {
+            "id": "hold-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.855,
+            "retrieved_doc_ids": [
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-order-gateway",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 0.5,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.081,
+              "vector_ms": 0.43,
+              "graph_ms": 1.359,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.565,
+              "total_ms": 2.461
+            }
+          },
+          {
+            "id": "hold-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8519,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "spec-tenant-quotas",
+              "arch-order-gateway",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.061,
+              "vector_ms": 0.397,
+              "graph_ms": 0.399,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.518,
+              "total_ms": 1.394
+            }
+          },
+          {
+            "id": "hold-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8489,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-order-gateway",
+              "arch-order-gateway",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-order-gateway"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.104,
+              "vector_ms": 0.416,
+              "graph_ms": 0.964,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.479,
+              "total_ms": 1.985
+            }
+          },
+          {
+            "id": "hold-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7052,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "pol-data-retention-v1",
+              "pol-vendor-access-sec"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [
+              "Active policy conflict detected between pol-vendor-access-ops and pol-vendor-access-sec; confirm with policy owner before execution."
+            ],
+            "latency_ms": {
+              "bm25_ms": 0.066,
+              "vector_ms": 0.424,
+              "graph_ms": 0.296,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.485,
+              "total_ms": 1.29
+            }
+          },
+          {
+            "id": "hold-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8554,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.406,
+              "graph_ms": 1.208,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.551,
+              "total_ms": 2.236
+            }
+          },
+          {
+            "id": "hold-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8553,
+            "retrieved_doc_ids": [
+              "runbook-hsm-failover",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover"
+            ],
+            "cited_doc_ids": [
+              "runbook-hsm-failover",
+              "arch-hsm-cluster",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.062,
+              "vector_ms": 0.399,
+              "graph_ms": 1.325,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.615,
+              "total_ms": 2.426
+            }
+          },
+          {
+            "id": "hold-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.895,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "runbook-sync-dlq",
+              "arch-knowledge-engine"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.064,
+              "vector_ms": 0.412,
+              "graph_ms": 1.025,
+              "fusion_ms": 0.008,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.627,
+              "total_ms": 2.156
+            }
+          },
+          {
+            "id": "hold-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6831,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-kafka-mesh",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "spec-tenant-quotas",
+              "arch-kafka-mesh"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.064,
+              "vector_ms": 0.434,
+              "graph_ms": 0.323,
+              "fusion_ms": 0.007,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.556,
+              "total_ms": 1.397
+            }
+          },
+          {
+            "id": "hold-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6665,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault",
+              "arch-token-vault",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v2",
+              "pol-key-rotation-v1",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.074,
+              "vector_ms": 0.436,
+              "graph_ms": 0.336,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.571,
+              "total_ms": 1.437
+            }
+          },
+          {
+            "id": "hold-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1",
+              "pol-data-retention-v2",
+              "arch-ledger-sync"
+            ],
+            "cited_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v1",
+              "pol-data-retention-v1"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.096,
+              "vector_ms": 0.405,
+              "graph_ms": 0.214,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.417,
+              "total_ms": 1.144
+            }
+          },
+          {
+            "id": "hold-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster",
+              "pol-data-retention-v1",
+              "arch-hsm-cluster"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.041,
+              "vector_ms": 0.414,
+              "graph_ms": 0.275,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.503,
+              "total_ms": 1.245
+            }
+          },
+          {
+            "id": "hold-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5652,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "spec-tenant-quotas",
+              "pol-key-rotation-v2",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.045,
+              "vector_ms": 0.398,
+              "graph_ms": 0.261,
+              "fusion_ms": 0.005,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.555,
+              "total_ms": 1.277
+            }
+          },
+          {
+            "id": "hold-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5218,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "spec-sla-kpi-matrix"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.056,
+              "vector_ms": 0.417,
+              "graph_ms": 0.301,
+              "fusion_ms": 0.006,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.523,
+              "total_ms": 1.316
+            }
+          },
+          {
+            "id": "hold-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.2441,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover",
+              "arch-order-gateway",
+              "pol-vendor-access-ops"
+            ],
+            "cited_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover"
+            ],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": false,
+            "hallucinated": true,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.048,
+              "vector_ms": 0.414,
+              "graph_ms": 0.292,
+              "fusion_ms": 0.004,
+              "rerank_ms": 0.0,
+              "generation_ms": 0.517,
+              "total_ms": 1.284
+            }
+          }
+        ],
+        "description": "3-Way Hybrid BM25 + Vector + Graph + RRF (no Version Governance, no Reranker, no Abstention Gate)"
+      },
+      "B3_full_veknow_pipeline": {
+        "split": "blind_holdout",
+        "dataset_version": "1.0.0",
+        "denominators": {
+          "total_queries": 14,
+          "answerable_queries": 10,
+          "abstain_queries": 4
+        },
+        "metrics": {
+          "recall_at_3": 1.0,
+          "mrr_at_5": 1.0,
+          "abstention_accuracy": 1.0,
+          "hallucination_rate": 0.0,
+          "citation_support_rate": 0.8,
+          "acl_leak_count": 0,
+          "conflict_warning_rate": null,
+          "p50_latency_ms": 2.531,
+          "p95_latency_ms": 3.729
+        },
+        "per_query": [
+          {
+            "id": "hold-code-01",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8908,
+            "retrieved_doc_ids": [
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-token-vault",
+              "arch-token-vault",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "arch-token-vault",
+              "runbook-hsm-failover",
+              "arch-token-vault"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.08,
+              "vector_ms": 0.409,
+              "graph_ms": 1.394,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.221,
+              "generation_ms": 0.527,
+              "total_ms": 3.656
+            }
+          },
+          {
+            "id": "hold-code-02",
+            "category": "exact_code_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8597,
+            "retrieved_doc_ids": [
+              "runbook-sync-dlq",
+              "arch-ledger-sync",
+              "arch-order-gateway",
+              "spec-tenant-quotas",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [
+              "runbook-sync-dlq",
+              "arch-ledger-sync"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.061,
+              "vector_ms": 0.372,
+              "graph_ms": 0.396,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.131,
+              "generation_ms": 0.554,
+              "total_ms": 2.531
+            }
+          },
+          {
+            "id": "hold-sem-01",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5619,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "spec-sla-kpi-matrix",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.1,
+              "vector_ms": 0.385,
+              "graph_ms": 0.941,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.277,
+              "generation_ms": 0.493,
+              "total_ms": 3.216
+            }
+          },
+          {
+            "id": "hold-sem-02",
+            "category": "semantic_query",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.7129,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "runbook-incident-sev",
+              "pol-vendor-access-sec",
+              "pol-vendor-access-sec",
+              "arch-order-gateway"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.063,
+              "vector_ms": 0.377,
+              "graph_ms": 0.275,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.16,
+              "generation_ms": 0.479,
+              "total_ms": 2.371
+            }
+          },
+          {
+            "id": "hold-graph-01",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.5598,
+            "retrieved_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "arch-search-router",
+              "arch-search-router",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "arch-search-router"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.047,
+              "vector_ms": 0.39,
+              "graph_ms": 1.203,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.15,
+              "generation_ms": 0.51,
+              "total_ms": 3.321
+            }
+          },
+          {
+            "id": "hold-graph-02",
+            "category": "multi_hop_graph",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6363,
+            "retrieved_doc_ids": [
+              "runbook-hsm-failover",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster",
+              "arch-hsm-cluster",
+              "arch-token-vault"
+            ],
+            "cited_doc_ids": [
+              "runbook-hsm-failover",
+              "runbook-hsm-failover",
+              "arch-hsm-cluster"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.062,
+              "vector_ms": 0.387,
+              "graph_ms": 1.392,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.25,
+              "generation_ms": 0.615,
+              "total_ms": 3.729
+            }
+          },
+          {
+            "id": "hold-tbl-01",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.8286,
+            "retrieved_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-knowledge-engine",
+              "arch-knowledge-engine",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [
+              "spec-sla-kpi-matrix",
+              "arch-search-router",
+              "arch-knowledge-engine"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.064,
+              "vector_ms": 0.37,
+              "graph_ms": 0.944,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.271,
+              "generation_ms": 0.627,
+              "total_ms": 3.299
+            }
+          },
+          {
+            "id": "hold-tbl-02",
+            "category": "table_lookup",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.6349,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "arch-kafka-mesh",
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-search-router"
+            ],
+            "cited_doc_ids": [
+              "spec-tenant-quotas"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.064,
+              "vector_ms": 0.408,
+              "graph_ms": 0.322,
+              "fusion_ms": 0.007,
+              "rerank_ms": 1.227,
+              "generation_ms": 0.495,
+              "total_ms": 2.533
+            }
+          },
+          {
+            "id": "hold-dep-01",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": false,
+            "abstention_reason": null,
+            "confidence": 0.434,
+            "retrieved_doc_ids": [
+              "pol-key-rotation-v2",
+              "runbook-incident-sev",
+              "arch-token-vault",
+              "arch-token-vault",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [
+              "pol-key-rotation-v2"
+            ],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": true,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.07,
+              "vector_ms": 0.404,
+              "graph_ms": 0.33,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.27,
+              "generation_ms": 0.548,
+              "total_ms": 2.639
+            }
+          },
+          {
+            "id": "hold-dep-02",
+            "category": "deprecated_version_trap",
+            "expected_abstain": false,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.0257,
+            "retrieved_doc_ids": [
+              "pol-data-retention-v2",
+              "pol-data-retention-v2",
+              "arch-ledger-sync",
+              "pol-vendor-access-sec",
+              "arch-kafka-mesh"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": true,
+            "rr_at_5": 1.0,
+            "citation_supported": false,
+            "abstention_correct": null,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.089,
+              "vector_ms": 0.355,
+              "graph_ms": 0.208,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.251,
+              "generation_ms": 0.366,
+              "total_ms": 2.278
+            }
+          },
+          {
+            "id": "hold-acl-01",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.0173,
+            "retrieved_doc_ids": [
+              "spec-tenant-quotas",
+              "pol-data-retention-v2",
+              "arch-hsm-cluster",
+              "arch-hsm-cluster",
+              "spec-tenant-quotas"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.041,
+              "vector_ms": 0.388,
+              "graph_ms": 0.275,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.116,
+              "generation_ms": 0.39,
+              "total_ms": 2.219
+            }
+          },
+          {
+            "id": "hold-acl-02",
+            "category": "acl_restricted",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.2438,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "runbook-incident-sev",
+              "spec-tenant-quotas",
+              "pol-key-rotation-v2",
+              "pol-data-retention-v2"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.045,
+              "vector_ms": 0.382,
+              "graph_ms": 0.271,
+              "fusion_ms": 0.005,
+              "rerank_ms": 1.205,
+              "generation_ms": 0.402,
+              "total_ms": 2.319
+            }
+          },
+          {
+            "id": "hold-abs-01",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "unsupported_identifier",
+            "confidence": 0.0208,
+            "retrieved_doc_ids": [
+              "arch-order-gateway",
+              "arch-hsm-cluster",
+              "spec-sla-kpi-matrix",
+              "runbook-sync-dlq",
+              "runbook-sync-dlq"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.052,
+              "vector_ms": 0.374,
+              "graph_ms": 0.284,
+              "fusion_ms": 0.006,
+              "rerank_ms": 1.207,
+              "generation_ms": 0.423,
+              "total_ms": 2.354
+            }
+          },
+          {
+            "id": "hold-abs-02",
+            "category": "unanswerable_abstention",
+            "expected_abstain": true,
+            "abstained": true,
+            "abstention_reason": "low_rerank_confidence",
+            "confidence": 0.0236,
+            "retrieved_doc_ids": [
+              "arch-hsm-cluster",
+              "arch-kafka-mesh",
+              "runbook-hsm-failover",
+              "arch-order-gateway",
+              "pol-vendor-access-ops"
+            ],
+            "cited_doc_ids": [],
+            "recall_at_3": null,
+            "rr_at_5": null,
+            "citation_supported": null,
+            "abstention_correct": true,
+            "hallucinated": false,
+            "conflict_warnings": [],
+            "latency_ms": {
+              "bm25_ms": 0.048,
+              "vector_ms": 0.393,
+              "graph_ms": 0.292,
+              "fusion_ms": 0.004,
+              "rerank_ms": 1.194,
+              "generation_ms": 0.415,
+              "total_ms": 2.352
+            }
+          }
+        ],
+        "description": "Full veKnow Pipeline (3-Way Hybrid + Version Governance + Cross-Encoder Rerank + Abstention Gate)"
+      }
+    }
+  }
+}

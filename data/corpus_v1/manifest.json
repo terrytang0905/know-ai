@@ -1,0 +1,350 @@
+{
+  "corpus_version": "1.0.0",
+  "tenant_id": "acme-corp",
+  "reference_time": "2026-06-01T00:00:00Z",
+  "documents": [
+    {
+      "file": "docs/arch-order-gateway.md",
+      "doc_id": "arch-order-gateway",
+      "doc_family": "arch-order-gateway",
+      "source": "confluence",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v2.1",
+      "effective_at": "2026-01-10T00:00:00Z",
+      "metadata": {
+        "title": "OrderGateway Architecture Spec",
+        "primary_entity": "OrderGateway",
+        "entity_type": "Service",
+        "depends_on": ["TokenVault", "LedgerSyncService"],
+        "belongs_to": ["Team-Payments-Core"]
+      }
+    },
+    {
+      "file": "docs/arch-token-vault.md",
+      "doc_id": "arch-token-vault",
+      "doc_family": "arch-token-vault",
+      "source": "confluence",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v1.8",
+      "effective_at": "2026-01-20T00:00:00Z",
+      "metadata": {
+        "title": "TokenVault Cryptography Architecture",
+        "primary_entity": "TokenVault",
+        "entity_type": "Service",
+        "requires": ["HSMCluster"],
+        "depends_on": ["AuditTrailBus"],
+        "belongs_to": ["Team-Security-Infra"]
+      }
+    },
+    {
+      "file": "docs/arch-hsm-cluster.md",
+      "doc_id": "arch-hsm-cluster",
+      "doc_family": "arch-hsm-cluster",
+      "source": "confluence",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v3.0",
+      "effective_at": "2026-02-05T00:00:00Z",
+      "metadata": {
+        "title": "HSMCluster Hardware Security Spec",
+        "primary_entity": "HSMCluster",
+        "entity_type": "Component",
+        "requires": ["DualCustodyCeremony"],
+        "belongs_to": ["Team-Hardware-Security"]
+      }
+    },
+    {
+      "file": "docs/arch-ledger-sync.md",
+      "doc_id": "arch-ledger-sync",
+      "doc_family": "arch-ledger-sync",
+      "source": "git-docs",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v2.4",
+      "effective_at": "2026-02-12T00:00:00Z",
+      "metadata": {
+        "title": "LedgerSyncService Incremental CDC Spec",
+        "primary_entity": "LedgerSyncService",
+        "entity_type": "Service",
+        "depends_on": ["KafkaEventMesh"],
+        "requires": ["ReconciliationDaemon"],
+        "belongs_to": ["Team-Data-Infra"]
+      }
+    },
+    {
+      "file": "docs/arch-kafka-mesh.md",
+      "doc_id": "arch-kafka-mesh",
+      "doc_family": "arch-kafka-mesh",
+      "source": "git-docs",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "version": "v1.5",
+      "effective_at": "2026-01-18T00:00:00Z",
+      "metadata": {
+        "title": "KafkaEventMesh Streaming Backbone",
+        "primary_entity": "KafkaEventMesh",
+        "entity_type": "Component",
+        "requires": ["SchemaRegistry"],
+        "belongs_to": ["Team-Data-Infra"]
+      }
+    },
+    {
+      "file": "docs/arch-reconciliation-daemon.md",
+      "doc_id": "arch-reconciliation-daemon",
+      "doc_family": "arch-reconciliation-daemon",
+      "source": "git-docs",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "version": "v1.3",
+      "effective_at": "2026-02-22T00:00:00Z",
+      "metadata": {
+        "title": "ReconciliationDaemon Drift Repair Spec",
+        "primary_entity": "ReconciliationDaemon",
+        "entity_type": "Service",
+        "depends_on": ["KafkaEventMesh"],
+        "belongs_to": ["Team-Data-Infra"]
+      }
+    },
+    {
+      "file": "docs/arch-search-router.md",
+      "doc_id": "arch-search-router",
+      "doc_family": "arch-search-router",
+      "source": "git-docs",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v1.4",
+      "effective_at": "2026-03-01T00:00:00Z",
+      "metadata": {
+        "title": "SearchRouter Gateway Architecture",
+        "primary_entity": "SearchRouter",
+        "entity_type": "Service",
+        "depends_on": ["KnowledgeEngine", "TokenVault"],
+        "belongs_to": ["Team-AI-Platform"]
+      }
+    },
+    {
+      "file": "docs/arch-knowledge-engine.md",
+      "doc_id": "arch-knowledge-engine",
+      "doc_family": "arch-knowledge-engine",
+      "source": "git-docs",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering"],
+      "version": "v1.2",
+      "effective_at": "2026-03-05T00:00:00Z",
+      "metadata": {
+        "title": "KnowledgeEngine Hybrid Retrieval Spec",
+        "primary_entity": "KnowledgeEngine",
+        "entity_type": "Service",
+        "depends_on": ["QdrantCluster", "Neo4jGraph"],
+        "belongs_to": ["Team-AI-Platform"]
+      }
+    },
+    {
+      "file": "docs/runbook-sync-dlq.md",
+      "doc_id": "runbook-sync-dlq",
+      "doc_family": "runbook-sync-dlq",
+      "source": "runbooks",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v2.0",
+      "effective_at": "2026-03-10T00:00:00Z",
+      "metadata": {
+        "title": "Sync Pipeline & DLQ Remediation Runbook",
+        "primary_entity": "runbook-sync-dlq",
+        "entity_type": "Runbook",
+        "belongs_to": ["Team-Data-Infra"]
+      }
+    },
+    {
+      "file": "docs/runbook-hsm-failover.md",
+      "doc_id": "runbook-hsm-failover",
+      "doc_family": "runbook-hsm-failover",
+      "source": "runbooks",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v1.6",
+      "effective_at": "2026-02-15T00:00:00Z",
+      "metadata": {
+        "title": "HSMCluster Quorum Failover Runbook",
+        "primary_entity": "DualCustodyCeremony",
+        "entity_type": "Runbook",
+        "belongs_to": ["Team-Hardware-Security"]
+      }
+    },
+    {
+      "file": "docs/runbook-incident-sev.md",
+      "doc_id": "runbook-incident-sev",
+      "doc_family": "runbook-incident-sev",
+      "source": "runbooks",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support", "security"],
+      "version": "v3.1",
+      "effective_at": "2026-01-05T00:00:00Z",
+      "metadata": {
+        "title": "Incident Severity & Escalation Matrix",
+        "primary_entity": "runbook-incident-sev",
+        "entity_type": "Runbook"
+      }
+    },
+    {
+      "file": "docs/spec-sla-kpi-matrix.md",
+      "doc_id": "spec-sla-kpi-matrix",
+      "doc_family": "spec-sla-kpi-matrix",
+      "source": "confluence",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v2.2",
+      "effective_at": "2026-03-15T00:00:00Z",
+      "metadata": {
+        "title": "Core Services SLA and Latency Matrix",
+        "primary_entity": "spec-sla-kpi-matrix",
+        "entity_type": "Specification"
+      }
+    },
+    {
+      "file": "docs/spec-tenant-quotas.md",
+      "doc_id": "spec-tenant-quotas",
+      "doc_family": "spec-tenant-quotas",
+      "source": "confluence",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "support"],
+      "version": "v1.4",
+      "effective_at": "2026-03-18T00:00:00Z",
+      "metadata": {
+        "title": "Enterprise Tenant Quotas and Rate Limits",
+        "primary_entity": "spec-tenant-quotas",
+        "entity_type": "Specification"
+      }
+    },
+    {
+      "file": "docs/pol-data-retention-v1.md",
+      "doc_id": "pol-data-retention-v1",
+      "doc_family": "policy-data-retention",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security", "support"],
+      "version": "v1.0",
+      "effective_at": "2024-01-15T00:00:00Z",
+      "metadata": {
+        "title": "Enterprise Data Retention Policy (Legacy v1.0)",
+        "primary_entity": "pol-data-retention-v1",
+        "entity_type": "Policy",
+        "policy_topic": "audit_log_retention"
+      }
+    },
+    {
+      "file": "docs/pol-data-retention-v2.md",
+      "doc_id": "pol-data-retention-v2",
+      "doc_family": "policy-data-retention",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security", "support"],
+      "version": "v2.0",
+      "effective_at": "2026-01-01T00:00:00Z",
+      "metadata": {
+        "title": "Enterprise Data Retention Policy (KAI-POL-001)",
+        "primary_entity": "pol-data-retention-v2",
+        "entity_type": "Policy",
+        "policy_topic": "audit_log_retention"
+      }
+    },
+    {
+      "file": "docs/pol-key-rotation-v1.md",
+      "doc_id": "pol-key-rotation-v1",
+      "doc_family": "policy-key-rotation",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v1.0",
+      "effective_at": "2023-06-01T00:00:00Z",
+      "metadata": {
+        "title": "Cryptographic Key Rotation Policy (Legacy v1.0)",
+        "primary_entity": "pol-key-rotation-v1",
+        "entity_type": "Policy",
+        "policy_topic": "kms_key_rotation"
+      }
+    },
+    {
+      "file": "docs/pol-key-rotation-v2.md",
+      "doc_id": "pol-key-rotation-v2",
+      "doc_family": "policy-key-rotation",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v2.0",
+      "effective_at": "2026-02-01T00:00:00Z",
+      "metadata": {
+        "title": "Cryptographic Key Rotation Policy (KAI-POL-002)",
+        "primary_entity": "pol-key-rotation-v2",
+        "entity_type": "Policy",
+        "policy_topic": "kms_key_rotation"
+      }
+    },
+    {
+      "file": "docs/pol-vendor-access-sec.md",
+      "doc_id": "pol-vendor-access-sec",
+      "doc_family": "policy-vendor-access-security",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v1.0",
+      "effective_at": "2026-02-10T00:00:00Z",
+      "metadata": {
+        "title": "Security Vendor VPN Session Policy (KAI-POL-010)",
+        "primary_entity": "pol-vendor-access-sec",
+        "entity_type": "Policy",
+        "policy_topic": "external_vendor_vpn_ttl",
+        "policy_value": "8 hours"
+      }
+    },
+    {
+      "file": "docs/pol-vendor-access-ops.md",
+      "doc_id": "pol-vendor-access-ops",
+      "doc_family": "policy-vendor-access-ops",
+      "source": "policy-portal",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["engineering", "security"],
+      "version": "v1.0",
+      "effective_at": "2026-02-14T00:00:00Z",
+      "metadata": {
+        "title": "Field Operations Vendor VPN Policy (KAI-POL-011)",
+        "primary_entity": "pol-vendor-access-ops",
+        "entity_type": "Policy",
+        "policy_topic": "external_vendor_vpn_ttl",
+        "policy_value": "24 hours"
+      }
+    },
+    {
+      "file": "docs/sec-exec-ma-brief.md",
+      "doc_id": "sec-exec-ma-brief",
+      "doc_family": "sec-exec-ma-brief",
+      "source": "legal-vault",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["exec-confidential", "legal-restricted"],
+      "version": "v1.0",
+      "effective_at": "2026-04-01T00:00:00Z",
+      "metadata": {
+        "title": "Project Horizon M&A Readiness Brief (Confidential)",
+        "primary_entity": "ProjectHorizon",
+        "entity_type": "Policy"
+      }
+    },
+    {
+      "file": "docs/hr-comp-bands-2026.md",
+      "doc_id": "hr-comp-bands-2026",
+      "doc_family": "hr-comp-bands-2026",
+      "source": "hr-vault",
+      "tenant_id": "acme-corp",
+      "acl_scopes": ["hr-compensation", "exec-confidential"],
+      "version": "v1.0",
+      "effective_at": "2026-01-01T00:00:00Z",
+      "metadata": {
+        "title": "2026 Engineering Compensation Bands (Restricted)",
+        "primary_entity": "hr-comp-bands-2026",
+        "entity_type": "Policy"
+      }
+    }
+  ]
+}
