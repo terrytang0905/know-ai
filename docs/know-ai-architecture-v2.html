@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Know AI 整体技术架构图（veKnow 四层映射 · Go + Python 双服务）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #171717);
+    line-height: 1.5;
+    font-size: 13.5px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+  }
+  .title { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { margin: 4px 0 0; font-size: 12.5px; color: var(--muted-foreground, #6b7280); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab-btn {
+    border: 1px solid var(--border, #d1d5db);
+    background: var(--card, #f9fafb);
+    color: var(--card-foreground, #1f2937);
+    padding: 6px 12px;
+    border-radius: var(--radius, 8px);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .tab-btn:hover {
+    background: var(--accent, #eef2ff);
+    color: var(--accent-foreground, #1e3a8a);
+  }
+  .tab-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .layer-stack { display: flex; flex-direction: column; gap: 12px; }
+  .layer {
+    background: var(--card, #f8fafc);
+    color: var(--card-foreground, #171717);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 16px;
+    position: relative;
+  }
+  .layer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .layer-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    font-size: 13.5px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+  .c1 { background: var(--chart-1, #2563eb); }
+  .c2 { background: var(--chart-2, #0d9488); }
+  .c3 { background: var(--chart-3, #d97706); }
+  .c4 { background: var(--chart-4, #7c3aed); }
+  .c5 { background: var(--chart-5, #dc2626); }
+
+  .badge {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--secondary, #eef2f7);
+    color: var(--secondary-foreground, #334155);
+    border: 1px solid var(--border, #dbe2ea);
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; }
+
+  .box {
+    background: var(--background, #ffffff);
+    color: var(--foreground, #171717);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .box-title { font-weight: 700; font-size: 12.8px; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .box-desc { font-size: 12px; color: var(--muted-foreground, #52525b); margin: 0; }
+  .mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11.5px;
+  }
+  .flow-arrow {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    margin: -4px 0;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  .step-list { display: flex; flex-direction: column; gap: 10px; }
+  .step {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 12px;
+    align-items: start;
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .step-num {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 12.5px;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    overflow: hidden;
+  }
+  th, td {
+    padding: 8px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+  }
+  th {
+    background: var(--muted, #f1f5f9);
+    color: var(--muted-foreground, #475569);
+    font-weight: 700;
+    font-size: 11.5px;
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill-ok {
+    display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: color-mix(in srgb, var(--chart-2, #0d9488) 16%, transparent);
+    color: var(--chart-2, #0f766e);
+  }
+  .pill-warn {
+    display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: color-mix(in srgb, var(--chart-3, #d97706) 18%, transparent);
+    color: var(--chart-3, #b45309);
+  }
+  .pill-p0 {
+    display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: color-mix(in srgb, var(--destructive, #dc2626) 15%, transparent);
+    color: var(--destructive, #b91c1c);
+  }
+  .note-box {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius, 8px);
+    background: var(--muted, #f3f4f6);
+    color: var(--muted-foreground, #4b5563);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1 class="title">Know AI 整体技术架构（对标火山引擎 veKnow 四层底座）</h1>
+      <p class="subtitle">Go 高并发同步/检索网关 + Python 知识编译/混合检索/评估引擎 · 离线零依赖与生产容器双模可切换</p>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="layers">四层架构全景</button>
+      <button class="tab-btn" data-tab="write">写入与增量同步链路</button>
+      <button class="tab-btn" data-tab="read">混合检索与拒答链路</button>
+      <button class="tab-btn" data-tab="ablation">实测消融与演进状态</button>
+    </div>
+  </div>
+
+  <!-- TAB 1: Four Layers -->
+  <div id="tab-layers" class="panel active">
+    <div class="layer-stack">
+
+      <div class="layer">
+        <div class="layer-head">
+          <div class="layer-tag"><span class="dot c4"></span>应用与交互层 · Web 控制台 &amp; Agent 上下文消费</div>
+          <span class="badge">apps/web · Vite + React 19 + TS</span>
+        </div>
+        <div class="grid-4">
+          <div class="box">
+            <div class="box-title">检索与溯源调试台</div>
+            <p class="box-desc">租户/ACL 切换、动态开关 BM25/Vector/Graph/Rerank、引用高亮与阶段延迟拆解条</p>
+          </div>
+          <div class="box">
+            <div class="box-title">增量同步与对账控制台</div>
+            <p class="box-desc">样本入库、重复去重验证、双次 Reconcile、删除传播与 <span class="mono">/v1/metrics</span> 看板</p>
+          </div>
+          <div class="box">
+            <div class="box-title">知识编译与本体图谱</div>
+            <p class="box-desc">文档生命周期分布（active/deprecated/conflicted）与可点击 SVG 实体关系子图</p>
+          </div>
+          <div class="box">
+            <div class="box-title">Golden Dataset 消融看板</div>
+            <p class="box-desc">直连真实 <span class="mono">ablation_v2.json</span>，对比 <span class="mono">dev_regression</span> / <span class="mono">blind_holdout</span></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-arrow">▼ HTTP/JSON · /v1/ingest · /v1/sync/reconcile · /v1/query · /v1/metrics · /v1/corpus/overview · /v1/eval/ablations ▼</div>
+
+      <div class="layer">
+        <div class="layer-head">
+          <div class="layer-tag"><span class="dot c1"></span>L1 知识接入、增量同步与检索网关（控制面）</div>
+          <span class="badge">Go 1.27.5 · services/gateway-sync</span>
+        </div>
+        <div class="grid-3">
+          <div class="box">
+            <div class="box-title">HTTP Gateway &amp; 延迟埋点</div>
+            <p class="box-desc">统一入口与超时预算、多租户头校验（<span class="mono">X-Tenant-ID</span>）、滑动窗口 P50/P95 延迟统计与后端健康上报</p>
+          </div>
+          <div class="box">
+            <div class="box-title">EventBus 异步解耦 <span class="badge">memory | kafka</span></div>
+            <p class="box-desc"><span class="mono">KafkaEventBus</span>（KRaft 单节点）：主 Topic <span class="mono">knowai.docs.sync</span>、死信 <span class="mono">knowai.docs.dlq</span>；按 <span class="mono">doc_id:hash:op</span> 幂等去重</p>
+          </div>
+          <div class="box">
+            <div class="box-title">一致性对账 Reconciler</div>
+            <p class="box-desc">比对源清单与索引水位（<span class="mono">IndexState</span>），自动识别缺失/过期/孤儿文档并补发补偿事件，二次对账 0 写入</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-arrow">▼ HTTP Internal RPC · /internal/compile_upsert · /internal/delete · /internal/query · /internal/overview ▼</div>
+
+      <div class="layer">
+        <div class="layer-head">
+          <div class="layer-tag"><span class="dot c2"></span>L2 知识编译与生命周期治理层（veKnow 核心差异）</div>
+          <span class="badge">Python 3.12 · services/knowledge-engine/know_ai/compiler</span>
+        </div>
+        <div class="grid-3">
+          <div class="box">
+            <div class="box-title">结构与表格保真分块</div>
+            <p class="box-desc"><span class="mono">MarkdownStructureParser</span>：保留标题层级面包屑（<span class="mono">section_path</span>），长表格拆分时每块保留表头防行列错位</p>
+          </div>
+          <div class="box">
+            <div class="box-title">轻量化本体与图谱编译</div>
+            <p class="box-desc"><span class="mono">OntologyGraphBuilder</span>：抽取实体、术语别名映射与 5 类关系（SUPERSEDES / DEPENDS_ON / BELONGS_TO / REQUIRES / CONFLICTS_WITH）</p>
+          </div>
+          <div class="box">
+            <div class="box-title">版本冲突与质量门禁</div>
+            <p class="box-desc"><span class="mono">VersionGovernanceEngine</span>：按 <span class="mono">doc_family</span> 自动将旧版标为 <span class="mono">deprecated</span>、过期标 <span class="mono">expired</span>、同级冲突标 <span class="mono">conflicted</span> 并回写向量库</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-arrow">▼ 写入三路索引 &amp; 并行召回融合 ▼</div>
+
+      <div class="layer">
+        <div class="layer-head">
+          <div class="layer-tag"><span class="dot c3"></span>L3 三路混合索引、RRF 融合与 Cross-Encoder 精排</div>
+          <span class="badge">know_ai/retrieval · Switchable Backends</span>
+        </div>
+        <div class="grid-4">
+          <div class="box">
+            <div class="box-title">BM25 全文召回</div>
+            <p class="box-desc">中英混合 + 代码/错误码分词器，精准命中专有名词、SLA 数值与错误码</p>
+          </div>
+          <div class="box">
+            <div class="box-title">Dense Vector <span class="badge">memory | milvus</span></div>
+            <p class="box-desc"><span class="mono">MilvusVectorStore</span>（COSINE 索引、Strong 一致性），原生下推 tenant/ACL/lifecycle 标量过滤</p>
+          </div>
+          <div class="box">
+            <div class="box-title">Graph 子图 <span class="badge">memory | neo4j</span></div>
+            <p class="box-desc"><span class="mono">Neo4jGraphStore</span>：Cypher 1–2 跳实体/别名扩展，解决跨文档多跳依赖推理</p>
+          </div>
+          <div class="box">
+            <div class="box-title">RRF + Cross-Encoder</div>
+            <p class="box-desc">支持 <span class="mono">deterministic</span>（~3.8ms）与神经 <span class="mono">ms-marco-MiniLM-L-6-v2</span>（Sigmoid 归一化 + 过期降权 -0.18）</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-arrow">▼ Top-K 精排候选 + 治理元数据 ▼</div>
+
+      <div class="layer">
+        <div class="layer-head">
+          <div class="layer-tag"><span class="dot c5"></span>L4 可信溯源输出、拒答门禁 &amp; Golden Dataset 消融闭环</div>
+          <span class="badge">know_ai/generation &amp; know_ai/eval</span>
+        </div>
+        <div class="grid-2">
+          <div class="box">
+            <div class="box-title">Grounded Output &amp; Abstention Gate</div>
+            <p class="box-desc">强制绑定 <span class="mono">[doc_id@version §section_path]</span> 原文引用与冲突告警；重排置信度不足、无权访问或请求标识符缺失时显式拒答，压低幻觉率至 0%</p>
+          </div>
+          <div class="box">
+            <div class="box-title">离线可复现消融框架（B0–B4）</div>
+            <p class="box-desc">锁定 21 篇企业语料与严格无重叠的 <span class="mono">dev_regression (21)</span> / <span class="mono">blind_holdout (14)</span>，固定分母自动输出 Recall@3、MRR@5、拒答准确率、幻觉率、ACL 泄露与 P50/P95</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- TAB 2: Write Path -->
+  <div id="tab-write" class="panel">
+    <div class="step-list">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div>
+          <div class="box-title">多源封装与校验 · Go <span class="mono">DocumentEnvelope</span></div>
+          <p class="box-desc">接收 <span class="mono">POST /v1/ingest</span> 或 <span class="mono">POST /v1/sync/reconcile</span>，校验 <span class="mono">doc_id / doc_family / tenant_id / acl_scopes / version / effective_at</span>，自动计算 <span class="mono">content_hash</span>（SHA-256）。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div>
+          <div class="box-title">幂等去重与 Kafka 事件投递 · <span class="mono">KafkaEventBus</span></div>
+          <p class="box-desc">按 <span class="mono">doc_id:content_hash:op</span> 去重（重复同步直接计入 <span class="mono">dedup_skipped</span>）；新变更以 <span class="mono">doc_id</span> 为分区键发往 <span class="mono">knowai.docs.sync</span>，保障同文档严格有序；下游连续失败自动路由至 <span class="mono">knowai.docs.dlq</span>。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div>
+          <div class="box-title">结构编译与版本治理 · Python <span class="mono">/internal/compile_upsert</span></div>
+          <p class="box-desc">保留 Markdown 标题面包屑与完整表格表头生成 Chunks；抽取实体/关系；通过 <span class="mono">VersionGovernanceEngine</span> 计算同族文档新旧关系（旧版自动转 <span class="mono">deprecated</span>，同级冲突标 <span class="mono">conflicted</span> 并触发兄弟文档元数据回写）。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div>
+          <div class="box-title">三路索引幂等落盘 · BM25 + Milvus + Neo4j</div>
+          <p class="box-desc">先按 <span class="mono">(tenant_id, doc_id)</span> 清理旧分块与旧图边，再写入最新分块向量（Milvus <span class="mono">COSINE</span> 索引）与实体/分块节点边（Neo4j 唯一约束）。实测双次 Reconcile 保持精确 53 chunks / 52 entities / 26 edges，0 重复写入。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">5</div>
+        <div>
+          <div class="box-title">删除墓碑传播 · <span class="mono">DELETE</span> 事件</div>
+          <p class="box-desc">收到删除事件或对账发现源侧已下线时，同步清理 BM25、Milvus 向量块与 Neo4j 关联节点/边，并更新 Go <span class="mono">IndexState</span>，确保已删文档无法再被召回。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Read Path -->
+  <div id="tab-read" class="panel">
+    <div class="step-list">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div>
+          <div class="box-title">租户边界校验与检索开关解析 · Go <span class="mono">POST /v1/query</span></div>
+          <p class="box-desc">强校验请求头 <span class="mono">X-Tenant-ID</span> 与请求体 <span class="mono">tenant_id</span> 一致（不一致直接 HTTP 403）；透传 <span class="mono">acl_scopes</span> 与单次查询开关（<span class="mono">enable_bm25 / enable_vector / enable_graph / enable_rerank / include_deprecated</span>）。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div>
+          <div class="box-title">三路并行召回 + 标量前置过滤 · BM25 / Milvus / Neo4j</div>
+          <p class="box-desc"><strong>BM25</strong> 精准匹配术语与错误码；<strong>Milvus</strong> 下推 <span class="mono">tenant_id + acl_scopes + lifecycle_status</span> 过滤并做余弦检索；<strong>Neo4j</strong> 通过实体/别名命中做 1–2 跳子图扩展找回跨文档关联分块。全阶段独立记录 <span class="mono">bm25_ms / vector_ms / graph_ms</span>。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div>
+          <div class="box-title">RRF 融合与 Cross-Encoder 精排 · <span class="mono">fusion_ms + rerank_ms</span></div>
+          <p class="box-desc">三路候选按 Reciprocal Rank Fusion 去重融合，再送入 Cross-Encoder 精排（默认确定性交叉特征打分 ~3.8ms；或真实神经模型 <span class="mono">ms-marco-MiniLM-L-6-v2</span> Sigmoid 归一化 ~100–152ms）；对过期/冲突候选叠加版本治理惩罚分。</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div>
+          <div class="box-title">拒答门禁与溯源引用组装 · <span class="mono">GroundedAnswerBuilder</span></div>
+          <p class="box-desc">若最高分低于拒答阈值、权限过滤后无有效证据、或查询中的特定代码/标识符在证据中不存在，立即触发显式拒答（<span class="mono">abstained=true</span> + 明确原因）；否则输出带 <span class="mono">[doc_id@version §section_path]</span> 引用及冲突告警的可信结果。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: Ablation & Readiness -->
+  <div id="tab-ablation" class="panel">
+    <div style="margin-bottom:12px;">
+      <div class="box-title" style="margin-bottom:8px;">Golden Dataset v1 实测消融对照（<span class="mono">blind_holdout</span>，n=14，与开发集严格隔离）</div>
+      <table>
+        <thead>
+          <tr>
+            <th>实验配置</th>
+            <th class="num">Recall@3</th>
+            <th class="num">MRR@5</th>
+            <th class="num">拒答准确率</th>
+            <th class="num">幻觉率</th>
+            <th class="num">ACL 泄露</th>
+            <th class="num">P95 延迟</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">B0_vector_only</td>
+            <td class="num">0.9000</td><td class="num">0.8500</td><td class="num">0.0000</td><td class="num">0.4286</td><td class="num">0</td><td class="num">1.02 ms</td>
+          </tr>
+          <tr>
+            <td class="mono">B1_hybrid_bm25_vector</td>
+            <td class="num">1.0000</td><td class="num">1.0000</td><td class="num">0.0000</td><td class="num">0.4286</td><td class="num">0</td><td class="num">1.15 ms</td>
+          </tr>
+          <tr>
+            <td class="mono">B2_hybrid_bm25_vector_graph</td>
+            <td class="num">1.0000</td><td class="num">0.9500</td><td class="num">0.0000</td><td class="num">0.4286</td><td class="num">0</td><td class="num">2.60 ms</td>
+          </tr>
+          <tr>
+            <td class="mono"><strong>B3_full_veknow_deterministic</strong></td>
+            <td class="num"><strong>1.0000</strong></td><td class="num"><strong>1.0000</strong></td><td class="num"><strong>1.0000</strong></td><td class="num"><strong>0.0000</strong></td><td class="num"><strong>0</strong></td><td class="num">3.80 ms</td>
+          </tr>
+          <tr>
+            <td class="mono">B4_full_veknow_neural_cross_encoder</td>
+            <td class="num">0.9000*</td><td class="num">0.8500*</td><td class="num">1.0000</td><td class="num">0.0000</td><td class="num">0</td><td class="num">122.24 ms</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="box-desc" style="margin-top:6px;">* B4 在英文题切片（n=12）上实测 Recall@3=1.0000、MRR@5=1.0000；总分波动全部来自纯英文 MiniLM 对 2 道中文/双语题的 OOV。</p>
+    </div>
+
+    <div class="box-title" style="margin-bottom:8px;">当前架构演进与部署就绪状态（来自刚完成的只读审计）</div>
+    <table>
+      <thead>
+        <tr><th>维度</th><th>当前状态</th><th>关键说明 / 下一阶段演进</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>本机开发 / 演示联调</td>
+          <td><span class="pill-ok">基本可用</span></td>
+          <td>Go 网关 + Python 引擎 + Web 控制台 + Docker Kafka/Milvus/Neo4j 全链路跑通；需补齐 Web 自动注册本体别名与文件上传</td>
+        </tr>
+        <tr>
+          <td>容器化一键部署（Wave 1）</td>
+          <td><span class="pill-p0">待修 4 项 P0</span></td>
+          <td>修容器内 <span class="mono">default_repo_root()</span> 越界 + 挂载 <span class="mono">data/reports</span>、为 <span class="mono">apps/web</span> 补 Dockerfile/Nginx、补启动重试与 <span class="mono">.dockerignore</span></td>
+        </tr>
+        <tr>
+          <td>生产上线加固（Wave 2）</td>
+          <td><span class="pill-warn">未就绪</span></td>
+          <td>需补齐冷重启从 Milvus/Neo4j 自动回填内存索引、移除未鉴权 <span class="mono">"*"</span> 通配符并接入 JWT/OIDC、接入真实语义 Embedding 与 LLM 生成</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="note-box">
+      <strong>设计精髓总结：</strong>Know AI 不是“调一次向量库 + LLM API”的玩具 Demo，而是将 <strong>SDE 分布式系统思维</strong>（Kafka 幂等同步、Reconciler 对账、Go 网关超时/指标/多租户隔离）与 <strong>企业级上下文治理（veKnow 理念）</strong>（结构/表格保真编译、本体图谱多跳、版本冲突治理、拒答门禁与严格盲测消融）解耦成可独立演进、可量化的双服务架构。
+    </div>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>

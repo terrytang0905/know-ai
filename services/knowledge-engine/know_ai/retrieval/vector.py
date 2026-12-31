@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 import hashlib
 import math
 import re
-from typing import Callable
+from typing import Any, Callable
 
 from know_ai.models import CompiledChunk
 from know_ai.text import tokenize
@@ -26,7 +26,7 @@ _CONCEPT_CLUSTERS: list[tuple[str, ...]] = [
     ("billing", "quota", "cost", "budget", "rate", "limit", "throttle", "tier", "计费", "配额", "限流", "成本"),
     ("graph", "ontology", "dependency", "depends", "lineage", "relation", "upstream", "downstream", "图谱", "本体", "依赖", "血缘", "上下游"),
     ("search", "retrieval", "vector", "embedding", "bm25", "rerank", "hybrid", "rrf", "chunk", "检索", "向量", "重排", "切片"),
-    ("database", "storage", "backup", "snapshot", "replica", "postgres", "redis", "qdrant", "neo4j", "数据库", "存储", "备份", "副本"),
+    ("database", "storage", "backup", "snapshot", "replica", "postgres", "redis", "milvus", "neo4j", "数据库", "存储", "备份", "副本"),
     ("monitoring", "metrics", "alert", "trace", "logging", "telemetry", "prometheus", "dashboard", "监控", "告警", "指标", "日志"),
     ("approval", "change", "review", "committee", "exception", "waiver", "signoff", "审批", "变更", "豁免", "评审"),
     ("onboarding", "offboarding", "access", "provision", "deprovision", "iam", "入职", "离职", "开通", "回收"),
@@ -118,15 +118,18 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 class VectorStore(ABC):
-    """Abstract Vector Store interface (Phase 1: InMemoryVectorStore; Phase 2: Qdrant)."""
+    """Abstract Vector Store interface (Phase 1: InMemoryVectorStore; Phase 2: MilvusVectorStore)."""
 
     @abstractmethod
     def upsert_chunks(self, chunks: list[CompiledChunk]) -> None:
         ...
 
     @abstractmethod
-    def delete_document(self, doc_id: str) -> None:
+    def delete_document(self, doc_id: str, tenant_id: str | None = None) -> None:
         ...
+
+    def delete_doc(self, tenant_id: str, doc_id: str) -> None:
+        self.delete_document(doc_id, tenant_id=tenant_id)
 
     @abstractmethod
     def search(
@@ -135,8 +138,17 @@ class VectorStore(ABC):
         *,
         top_k: int = 10,
         predicate: Callable[[CompiledChunk], bool] | None = None,
+        tenant_id: str | None = None,
+        acl_scopes: list[str] | None = None,
+        include_deprecated: bool = False,
     ) -> list[tuple[CompiledChunk, float]]:
         ...
+
+    def backend_info(self) -> dict[str, Any]:
+        return {"backend": "memory", "status": "ok"}
+
+    def close(self) -> None:
+        return None
 
 
 class InMemoryVectorStore(VectorStore):
@@ -148,14 +160,21 @@ class InMemoryVectorStore(VectorStore):
         self._vectors: dict[str, list[float]] = {}
 
     def upsert_chunks(self, chunks: list[CompiledChunk]) -> None:
+        doc_keys = {(ch.tenant_id, ch.doc_id) for ch in chunks}
+        for tenant_id, doc_id in doc_keys:
+            self.delete_document(doc_id, tenant_id=tenant_id)
         for ch in chunks:
             self._chunks[ch.chunk_id] = ch
             # Embed prose + section context
             content = f"{ch.section_path}\n{ch.text}"
             self._vectors[ch.chunk_id] = self.embedder.embed(content)
 
-    def delete_document(self, doc_id: str) -> None:
-        to_remove = [cid for cid, ch in self._chunks.items() if ch.doc_id == doc_id]
+    def delete_document(self, doc_id: str, tenant_id: str | None = None) -> None:
+        to_remove = [
+            cid
+            for cid, ch in self._chunks.items()
+            if ch.doc_id == doc_id and (tenant_id is None or ch.tenant_id == tenant_id)
+        ]
         for cid in to_remove:
             self._chunks.pop(cid, None)
             self._vectors.pop(cid, None)
@@ -166,12 +185,23 @@ class InMemoryVectorStore(VectorStore):
         *,
         top_k: int = 10,
         predicate: Callable[[CompiledChunk], bool] | None = None,
+        tenant_id: str | None = None,
+        acl_scopes: list[str] | None = None,
+        include_deprecated: bool = False,
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or not self._chunks:
             return []
         q_vec = self.embedder.embed(query)
         scored: list[tuple[CompiledChunk, float]] = []
         for cid, ch in self._chunks.items():
+            if tenant_id is not None and ch.tenant_id != tenant_id:
+                continue
+            if acl_scopes is not None and ch.acl_scopes:
+                user_scopes = set(acl_scopes)
+                if "*" not in user_scopes and "public" not in ch.acl_scopes and not user_scopes.intersection(ch.acl_scopes):
+                    continue
+            if not include_deprecated and predicate is None and ch.lifecycle_status in {"deprecated", "expired"}:
+                continue
             if predicate is not None and not predicate(ch):
                 continue
             sim = cosine_similarity(q_vec, self._vectors[cid])
@@ -180,33 +210,10 @@ class InMemoryVectorStore(VectorStore):
         scored.sort(key=lambda item: (-item[1], item[0].chunk_id))
         return scored[:top_k]
 
-
-class QdrantVectorStoreAdapter(VectorStore):
-    """Phase 2 adapter stub for Qdrant vector database (offline-safe in Phase 1)."""
-
-    def __init__(self, url: str, collection_name: str = "know_ai_chunks", embedder: Embedder | None = None) -> None:
-        self.url = url
-        self.collection_name = collection_name
-        self.embedder = embedder or DeterministicDenseEmbedder()
-
-    def _not_configured(self) -> None:
-        raise RuntimeError(
-            f"QdrantVectorStoreAdapter ({self.url}/{self.collection_name}) is a Phase 2 adapter stub. "
-            "Install `qdrant-client` and enable Qdrant in Phase 2."
-        )
-
-    def upsert_chunks(self, chunks: list[CompiledChunk]) -> None:
-        self._not_configured()
-
-    def delete_document(self, doc_id: str) -> None:
-        self._not_configured()
-
-    def search(
-        self,
-        query: str,
-        *,
-        top_k: int = 10,
-        predicate: Callable[[CompiledChunk], bool] | None = None,
-    ) -> list[tuple[CompiledChunk, float]]:
-        self._not_configured()
-        return []
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "memory",
+            "status": "ok",
+            "dimension": self.embedder.dimension,
+            "chunks": len(self._chunks),
+        }

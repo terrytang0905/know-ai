@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -10,13 +11,30 @@ from know_ai.engine import KnowledgeEngine
 from know_ai.models import DocumentEnvelope
 
 
-def default_repo_root() -> Path:
-    """Resolve repository root (`know-ai/`) from package path."""
-    return Path(__file__).resolve().parents[4]
+def default_repo_root(module_path: Path | None = None) -> Path:
+    """Resolve repository root (`know-ai/`) safely, including shallow container paths like /app."""
+    resolved = Path(module_path or __file__).resolve()
+    parents = resolved.parents
+    for parent in parents:
+        if (parent / "data").is_dir() or (parent / "reports").is_dir():
+            return parent
+    if len(parents) > 4:
+        return parents[4]
+    cwd = Path.cwd()
+    if (cwd / "data").is_dir() or (cwd / "reports").is_dir():
+        return cwd
+    app_dir = Path("/app")
+    if app_dir.is_dir():
+        return app_dir
+    return cwd
 
 
 def load_corpus_manifest(corpus_dir: Path | None = None) -> tuple[dict[str, Any], list[DocumentEnvelope], list[dict[str, Any]]]:
-    base = corpus_dir or (default_repo_root() / "data" / "corpus_v1")
+    if corpus_dir is not None:
+        base = corpus_dir
+    else:
+        env_corpus_dir = os.environ.get("KNOW_AI_CORPUS_DIR", "").strip()
+        base = Path(env_corpus_dir) if env_corpus_dir else (default_repo_root() / "data" / "corpus_v1")
     manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
     ontology_path = base / "ontology.json"
     ontology_terms: list[dict[str, Any]] = []

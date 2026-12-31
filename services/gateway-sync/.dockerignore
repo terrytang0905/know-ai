@@ -1,0 +1,5 @@
+bin/
+gateway
+gateway-sync
+*.test
+.DS_Store

@@ -16,23 +16,87 @@ import (
 )
 
 type mockEngineClient struct {
-	mu          sync.Mutex
-	docs        map[string]model.DocumentEnvelope
-	queryDelay  time.Duration
-	failQuery   error
-	failUpsert  error
-	healthErr   error
-	queryCalls  int
-	upsertCalls int
-	deleteCalls int
+	mu            sync.Mutex
+	docs          map[string]model.DocumentEnvelope
+	ontology      map[string][]map[string]any
+	queryDelay    time.Duration
+	failQuery     error
+	failUpsert    error
+	failOntology  error
+	healthErr     error
+	queryCalls    int
+	upsertCalls   int
+	deleteCalls   int
+	ontologyCalls int
 }
 
 func newMockEngine() *mockEngineClient {
-	return &mockEngineClient{docs: make(map[string]model.DocumentEnvelope)}
+	return &mockEngineClient{
+		docs:     make(map[string]model.DocumentEnvelope),
+		ontology: make(map[string][]map[string]any),
+	}
 }
 
 func (m *mockEngineClient) Healthz(ctx context.Context) error {
 	return m.healthErr
+}
+
+func (m *mockEngineClient) HealthDetails(ctx context.Context) (map[string]any, error) {
+	if m.healthErr != nil {
+		return nil, m.healthErr
+	}
+	return map[string]any{
+		"status": "ok",
+		"backends": map[string]any{
+			"vector_store": map[string]any{"backend": "memory", "status": "ok"},
+			"graph_store":  map[string]any{"backend": "memory", "status": "ok"},
+			"reranker":     map[string]any{"backend": "deterministic", "model": "deterministic-cross-feature-v1", "status": "ok"},
+		},
+	}, nil
+}
+
+func (m *mockEngineClient) Overview(ctx context.Context, tenantID string) (map[string]any, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return map[string]any{
+		"backends": map[string]any{
+			"vector_store": "memory",
+			"graph_store":  "memory",
+		},
+		"corpus": map[string]any{
+			"documents": len(m.docs),
+			"tenant_id": tenantID,
+		},
+	}, nil
+}
+
+func (m *mockEngineClient) Ablations(ctx context.Context) (map[string]any, error) {
+	return map[string]any{
+		"ablation_version": "v2",
+		"splits":           map[string]any{"dev_regression": map[string]any{}, "blind_holdout": map[string]any{}},
+	}, nil
+}
+
+func (m *mockEngineClient) CorpusSamples(ctx context.Context) (map[string]any, error) {
+	return map[string]any{
+		"tenant_id": "acme",
+		"documents": []map[string]any{{"doc_id": "sample-1"}},
+	}, nil
+}
+
+func (m *mockEngineClient) RegisterOntology(ctx context.Context, tenantID string, terms []map[string]any) (map[string]any, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failOntology != nil {
+		return nil, m.failOntology
+	}
+	m.ontologyCalls++
+	m.ontology[tenantID] = terms
+	return map[string]any{
+		"status":    "registered",
+		"tenant_id": tenantID,
+		"count":     len(terms),
+	}, nil
 }
 
 func (m *mockEngineClient) CompileUpsert(ctx context.Context, env model.DocumentEnvelope) error {
@@ -204,6 +268,66 @@ func TestGatewayEndpointsACLReconcileAndMetrics(t *testing.T) {
 	if snap.TotalQueries != 3 || snap.ErrorQueries != 2 || snap.SyncEventsApplied != 2 {
 		t.Fatalf("unexpected metrics snapshot: %+v", snap)
 	}
+	if snap.EventBusBackend != "memory" {
+		t.Fatalf("expected event_bus_backend=memory, got %q", snap.EventBusBackend)
+	}
+
+	// 7. Read-only overview proxy endpoints (/v1/admin/overview & /v1/corpus/overview)
+	for _, ep := range []string{"/v1/admin/overview?tenant_id=acme", "/v1/corpus/overview?tenant_id=acme"} {
+		rrOv := doJSON(t, srv, http.MethodGet, ep, nil, map[string]string{"X-Tenant-ID": "acme"})
+		if rrOv.Code != http.StatusOK {
+			t.Fatalf("%s failed: %d %s", ep, rrOv.Code, rrOv.Body.String())
+		}
+		var ov map[string]any
+		_ = json.Unmarshal(rrOv.Body.Bytes(), &ov)
+		if ov["event_bus_backend"] != "memory" {
+			t.Fatalf("expected event_bus_backend in %s, got %v", ep, ov)
+		}
+	}
+	rrOv403 := doJSON(t, srv, http.MethodGet, "/v1/admin/overview?tenant_id=acme", nil, map[string]string{"X-Tenant-ID": "other"})
+	if rrOv403.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on cross-tenant overview, got %d", rrOv403.Code)
+	}
+
+	// 8. Ablations, corpus samples, per-query toggles, and localhost CORS headers
+	rrAbl := doJSON(t, srv, http.MethodGet, "/v1/eval/ablations", nil, map[string]string{"Origin": "http://localhost:5173"})
+	if rrAbl.Code != http.StatusOK {
+		t.Fatalf("ablations failed: %d %s", rrAbl.Code, rrAbl.Body.String())
+	}
+	if rrAbl.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
+		t.Fatalf("expected localhost CORS header, got %q", rrAbl.Header().Get("Access-Control-Allow-Origin"))
+	}
+
+	// Non-localhost Origin must not receive CORS allow header
+	rrEvilOrigin := doJSON(t, srv, http.MethodGet, "/v1/corpus/samples", nil, map[string]string{"Origin": "https://evil.example"})
+	if rrEvilOrigin.Code != http.StatusOK {
+		t.Fatalf("corpus samples failed: %d", rrEvilOrigin.Code)
+	}
+	if rrEvilOrigin.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("expected no CORS header for non-localhost origin, got %q", rrEvilOrigin.Header().Get("Access-Control-Allow-Origin"))
+	}
+
+	// OPTIONS preflight on localhost
+	rrOpt := doJSON(t, srv, http.MethodOptions, "/v1/query", nil, map[string]string{"Origin": "http://127.0.0.1:5173"})
+	if rrOpt.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for OPTIONS preflight, got %d", rrOpt.Code)
+	}
+
+	// Per-query retrieval toggles accepted cleanly
+	fVal := false
+	tVal := true
+	rrToggle := doJSON(t, srv, http.MethodPost, "/v1/query", model.QueryRequest{
+		Query:        "payments",
+		TenantID:     "acme",
+		ACLScopes:    []string{"engineering"},
+		EnableBM25:   &tVal,
+		EnableVector: &tVal,
+		EnableGraph:  &fVal,
+		EnableRerank: &fVal,
+	}, nil)
+	if rrToggle.Code != http.StatusOK {
+		t.Fatalf("query with toggles failed: %d %s", rrToggle.Code, rrToggle.Body.String())
+	}
 }
 
 func TestGatewayErrorAndTimeoutHandling(t *testing.T) {
@@ -266,5 +390,82 @@ func TestGatewayConcurrentQueriesRace(t *testing.T) {
 	_ = json.Unmarshal(rrMet.Body.Bytes(), &snap)
 	if snap.TotalQueries != 20 {
 		t.Fatalf("expected 20 queries recorded, got %d", snap.TotalQueries)
+	}
+}
+
+func TestGatewayOntologyEndpointAndCORSAllowedOrigins(t *testing.T) {
+	t.Setenv("CORS_ALLOWED_ORIGINS", "https://knowai.prod.internal, https://console.acme.local/")
+	eng := newMockEngine()
+	srv := NewServer(eng, syncengine.NewMemoryEventBus(2), syncengine.NewIndexState())
+
+	// 1. Configured non-localhost origin receives Access-Control-Allow-Origin
+	rrAllowed := doJSON(t, srv, http.MethodGet, "/healthz", nil, map[string]string{
+		"Origin": "https://knowai.prod.internal",
+	})
+	if rrAllowed.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /healthz, got %d", rrAllowed.Code)
+	}
+	if got := rrAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://knowai.prod.internal" {
+		t.Fatalf("expected configured CORS origin, got %q", got)
+	}
+
+	// Trailing-slash configured origin matches cleanly too
+	rrAllowed2 := doJSON(t, srv, http.MethodOptions, "/v1/ontology", nil, map[string]string{
+		"Origin": "https://console.acme.local",
+	})
+	if rrAllowed2.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for OPTIONS, got %d", rrAllowed2.Code)
+	}
+	if got := rrAllowed2.Header().Get("Access-Control-Allow-Origin"); got != "https://console.acme.local" {
+		t.Fatalf("expected second configured CORS origin, got %q", got)
+	}
+
+	// Unconfigured foreign origin must NOT receive Access-Control-Allow-Origin
+	rrDenied := doJSON(t, srv, http.MethodGet, "/healthz", nil, map[string]string{
+		"Origin": "https://untrusted.example.com",
+	})
+	if got := rrDenied.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected empty CORS header for unconfigured origin, got %q", got)
+	}
+
+	// 2. POST /v1/ontology valid request proxies to engine
+	terms := []map[string]any{
+		{"entity_id": "OrderGateway", "name": "OrderGateway", "aliases": []string{"订单网关"}},
+	}
+	rrOnt := doJSON(t, srv, http.MethodPost, "/v1/ontology", map[string]any{
+		"tenant_id": "acme",
+		"terms":     terms,
+	}, map[string]string{"X-Tenant-ID": "acme"})
+	if rrOnt.Code != http.StatusOK {
+		t.Fatalf("expected 200 for POST /v1/ontology, got %d (%s)", rrOnt.Code, rrOnt.Body.String())
+	}
+	var ontResp map[string]any
+	_ = json.Unmarshal(rrOnt.Body.Bytes(), &ontResp)
+	if ontResp["status"] != "registered" || ontResp["count"].(float64) != 1 || eng.ontologyCalls != 1 {
+		t.Fatalf("unexpected ontology response: %v (calls=%d)", ontResp, eng.ontologyCalls)
+	}
+
+	// 3. Cross-tenant X-Tenant-ID mismatch -> 403
+	rrOnt403 := doJSON(t, srv, http.MethodPost, "/v1/ontology", map[string]any{
+		"tenant_id": "acme",
+		"terms":     terms,
+	}, map[string]string{"X-Tenant-ID": "other-tenant"})
+	if rrOnt403.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant ontology registration, got %d", rrOnt403.Code)
+	}
+
+	// 4. Missing tenant_id or empty terms -> 400
+	rrOntNoTenant := doJSON(t, srv, http.MethodPost, "/v1/ontology", map[string]any{
+		"terms": terms,
+	}, nil)
+	if rrOntNoTenant.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for missing tenant_id, got %d", rrOntNoTenant.Code)
+	}
+	rrOntNoTerms := doJSON(t, srv, http.MethodPost, "/v1/ontology", map[string]any{
+		"tenant_id": "acme",
+		"terms":     []map[string]any{},
+	}, map[string]string{"X-Tenant-ID": "acme"})
+	if rrOntNoTerms.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty terms, got %d", rrOntNoTerms.Code)
 	}
 }

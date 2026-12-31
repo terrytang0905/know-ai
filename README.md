@@ -1,17 +1,21 @@
-# Know AI — Enterprise Knowledge Intelligence Platform (Phase 1)
+# Know AI — Enterprise Knowledge Intelligence Platform (Phase 1 + Phase 2A + Phase 2B)
 
-**Know AI** is an enterprise Knowledge Intelligence Platform modeled on Volcengine **veKnow**'s 4-layer architecture, implemented as a Go + Python dual-service system that runs and verifies **100% locally and offline** in Phase 1 while maintaining clean adapter interfaces for Phase 2 production infrastructure (Kafka, Qdrant, Neo4j, FastAPI, Sentence-Transformers Cross-Encoder).
+**Know AI** is an enterprise Knowledge Intelligence Platform modeled on Volcengine **veKnow**'s 4-layer architecture, implemented as a Go + Python dual-service system with a Vite + React + TypeScript Web Debugging & Evaluation Console (`apps/web`).
+
+- **Phase 1 Offline Mode (Default)**: Zero external dependencies (`EVENT_BUS_BACKEND=memory`, `VECTOR_STORE_BACKEND=memory`, `GRAPH_STORE_BACKEND=memory`, `RERANKER_BACKEND=deterministic`) for fast, deterministic CI, unit tests, E2E, and Golden Dataset ablations.
+- **Phase 2A Production Stack (Switchable)**: Real **Apache Kafka (KRaft)** incremental event bus with consumer groups and DLQ, **Milvus Standalone** vector store (`COSINE` index, strict tenant/ACL/lifecycle filters), and **Neo4j Community** graph store (Cypher 1–2 hop traversal & tenant-scoped constraints), orchestrated via `deploy/docker-compose.yml`.
+- **Phase 2B Neural Cross-Encoder & Web Console**: Real neural Cross-Encoder (`RERANKER_BACKEND=cross-encoder`, `CROSS_ENCODER_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2`) evaluated across `B0..B4` on Golden Dataset v1 (`reports/ablation_v2.{json,md}`), plus an interactive 4-view Web Debugging & Evaluation Console (`apps/web`) verified with real headless Google Chrome E2E.
 
 ## Architecture Overview
 
-| veKnow Layer | Service & Module | Key Phase 1 Capabilities | Phase 2 Adapters |
+| veKnow Layer | Service & Module | Phase 1 Default (Offline) | Phase 2A / 2B Production Adapters |
 | --- | --- | --- | --- |
-| **L1. Knowledge Ingestion & Incremental Sync** | Go `services/gateway-sync` (`internal/sync`, `internal/gateway`) | `DocumentEnvelope`, `SyncEvent` (`UPSERT`/`DELETE`/`REINDEX`), idempotent dedup (`doc_id + content_hash + op`), offsets, DLQ, drift-repair `Reconciler`, HTTP Gateway (`/healthz`, `/v1/ingest`, `/v1/sync/reconcile`, `/v1/query`, `/v1/metrics`) | `KafkaEventBusStub` (`deploy/docker-compose.yml`) |
-| **L2. Knowledge Compilation & Governance** | Python `services/knowledge-engine` (`know_ai/compiler`) | Structure-preserving Markdown/table chunker (preserves heading breadcrumbs & table headers), Lightweight Ontology & Graph builder (`SUPERSEDES`, `DEPENDS_ON`, `BELONGS_TO`, `REQUIRES`, `CONFLICTS_WITH`), Version Governance (`active`/`deprecated`/`expired`) & Policy Conflict Detector (`conflicted`) | `Neo4jGraphStoreAdapter` |
-| **L3. Hybrid Modeling, Indexing & Reranking** | Python `services/knowledge-engine` (`know_ai/retrieval`) | CJK+English+code-aware Okapi BM25, deterministic offline Dense Vector retriever, 1-2 hop Graph retriever, RRF fusion (`k=60`), pairwise Cross-Encoder reranker, strict tenant/ACL & lifecycle filtering, per-stage latency telemetry | `QdrantVectorStoreAdapter`, `SentenceTransformersCrossEncoder` |
-| **L4. Grounded Agent Output & Abstention** | Python `services/knowledge-engine` (`know_ai/generation`, `know_ai/eval`) | Inline traceable citations (`[doc_id@version §section_path]`), active policy conflict warnings, calibrated **Abstention Gate**, Golden Dataset (`v1.0.0`) strict `dev_regression` / `blind_holdout` ablation runner (`B0`..`B3`) | FastAPI adapter (`create_fastapi_app`) + LLM synthesis hook |
+| **L1. Knowledge Ingestion & Incremental Sync** | Go `services/gateway-sync` (`internal/sync`, `internal/gateway`) | `MemoryEventBus`, `Reconciler`, HTTP Gateway (`/healthz`, `/v1/ingest`, `/v1/sync/reconcile`, `/v1/ontology`, `/v1/query`, `/v1/metrics`, `/v1/admin/overview`, `/v1/corpus/overview`, `/v1/corpus/samples`, `/v1/eval/ablations`) | `KafkaEventBus` (`segmentio/kafka-go`, topics `knowai.docs.sync` + `knowai.docs.dlq`, consumer groups, idempotent dedup, configurable `CORS_ALLOWED_ORIGINS`) |
+| **L2. Knowledge Compilation & Governance** | Python `services/knowledge-engine` (`know_ai/compiler`) | `MarkdownStructureParser`, `OntologyGraphBuilder`, `VersionGovernanceEngine`, `InMemoryGraphStore` | `Neo4jGraphStore` (`neo4j` driver, unique `Entity`/`Chunk` constraints, idempotent `upsert_doc_graph`, Cypher 1–2 hop expansion) |
+| **L3. Hybrid Modeling, Indexing & Reranking** | Python `services/knowledge-engine` (`know_ai/retrieval`) | `BM25Retriever`, `DeterministicDenseEmbedder`, `InMemoryVectorStore`, `GraphRetriever`, RRF (`k=60`), `DeterministicCrossEncoder` | `MilvusVectorStore` (`pymilvus` `MilvusClient`, `COSINE` `FLAT` index, `Strong` consistency) + `SentenceTransformersCrossEncoder` (`cross-encoder/ms-marco-MiniLM-L-6-v2`) |
+| **L4. Grounded Output, Eval & Web Console** | Python `know_ai/generation`, `know_ai/eval` + `apps/web` | Inline citations (`[doc_id@version §section_path]`), conflict warnings, Abstention Gate, Golden Dataset (`v1.0.0`) `B0..B3` ablation | `B0..B4` neural ablation (`--include-neural`), `/internal/eval/ablations`, and 4-view React/Vite Web Console (`apps/web`) |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full contracts, ACL security model, telemetry schema, evaluation methodology, risks, and rollback plan.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full contracts, environment variable reference, ACL security model, telemetry schema, evaluation methodology, risks, and rollback plan.
 
 ## Repository Structure
 
@@ -21,67 +25,125 @@ know-ai/
 ├── docs/
 │   └── ARCHITECTURE.md
 ├── deploy/
-│   └── docker-compose.yml
+│   ├── docker-compose.yml          # Kafka (KRaft) + Milvus Standalone (etcd/minio/milvus) + Neo4j Community + app profile
+│   └── .env.example                # Local dev placeholder env vars (never commit secrets)
+├── apps/
+│   └── web/                        # Vite + React + TypeScript 4-view Debugging & Evaluation Console (pnpm)
 ├── data/
 │   ├── corpus_v1/                  # 21 enterprise Markdown docs, ontology.json, manifest.json
 │   └── golden_dataset_v1/          # Strict dev_regression.json (21) & blind_holdout.json (14)
 ├── reports/
-│   ├── ablation_v1.json            # Measured B0..B3 ablation metrics & per-query audit log
-│   └── ablation_v1.md              # Human-readable ablation summary table
+│   ├── ablation_v1.{json,md}       # Phase 1 B0..B3 offline ablation
+│   ├── ablation_v2.{json,md}       # Phase 2B B0..B4 ablation with neural ms-marco-MiniLM-L-6-v2
+│   ├── phase2a_report.md           # Phase 2A report
+│   ├── phase2b_report.md           # Phase 2B report
+│   └── screenshots/                # Real-browser Web Console screenshots
 ├── scripts/
-│   ├── test_e2e.sh                 # Cross-service Go <-> Python E2E integration entrypoint
-│   └── e2e_runner.py
+│   ├── test_e2e.sh                 # Phase 1 offline Go <-> Python E2E
+│   ├── test_live_infra.sh          # Phase 2A live Docker (Kafka + Milvus + Neo4j) E2E
+│   └── test_web_e2e.mjs            # Phase 2B real Chrome headless E2E across all 4 console views
 └── services/
-    ├── gateway-sync/               # Go 1.22+ module (know-ai/gateway-sync), stdlib-only
-    │   ├── cmd/gateway/main.go
-    │   ├── internal/model/
-    │   ├── internal/sync/
-    │   └── internal/gateway/
-    └── knowledge-engine/           # Python 3.10+ package (know_ai), stdlib-only runtime
-        ├── pyproject.toml
-        ├── know_ai/
-        └── tests/
+    ├── gateway-sync/               # Go 1.22+ module (know-ai/gateway-sync) + segmentio/kafka-go
+    └── knowledge-engine/           # Python 3.10+ package (know_ai), optional [infra,rerank,dev]
 ```
 
 ## Quick-Start Commands
 
-All Phase 1 tests and benchmarks run offline with zero external API keys or paid services.
+### 0. Setup Isolated Environments
+```bash
+# Python venv (infra + neural rerank + dev)
+cd services/knowledge-engine
+uv venv --python python3 .venv
+uv pip install --python .venv/bin/python -e ".[infra,rerank,dev]"
+
+# Web Console (pnpm)
+cd ../../apps/web
+pnpm install
+```
 
 ### 1. Go Gateway & Sync Engine Tests (with Race Detector)
 ```bash
 cd services/gateway-sync
 go vet ./...
-go test -v -race ./...
+go test -count=1 -v -race ./...
 ```
 
-### 2. Python Knowledge Engine Tests
+### 2. Python Knowledge Engine Tests (including Neural Cross-Encoder)
 ```bash
 cd services/knowledge-engine
-PYTHONPATH=. python3 -m unittest discover -s tests -v
-# Or if pytest is installed:
-pytest -v
+HF_ENDPOINT=https://hf-mirror.com .venv/bin/pytest -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-### 3. Cross-Service Go <-> Python End-to-End Integration Test
-Starts the Python Knowledge Engine and Go Gateway on ephemeral localhost ports, runs incremental ingestion, idempotent repeat-ingest dedup, dual-pass reconciliation (asserting 0 duplicate writes on pass 2), authorized/unauthorized/cross-tenant/unanswerable queries, delete propagation, and `/v1/metrics` checks:
+### 3. Golden Dataset Ablations (`B0..B3` Offline & `B0..B4` Neural)
 ```bash
+cd services/knowledge-engine
+# Fast offline B0..B3 -> reports/ablation_v1.{json,md}
+PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation
+
+# Full B0..B4 with cross-encoder/ms-marco-MiniLM-L-6-v2 -> reports/ablation_v2.{json,md}
+HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation --include-neural
+```
+
+### 4. End-to-End Verification Suites
+```bash
+# Phase 1 offline memory E2E
 ./scripts/test_e2e.sh
+
+# Phase 2A live Docker Kafka + Milvus + Neo4j E2E
+./scripts/test_live_infra.sh
+
+# Phase 2B Web Console typecheck, build, and real Chrome E2E (with screenshots)
+cd apps/web && pnpm run typecheck && pnpm run build
+cd ../.. && node scripts/test_web_e2e.mjs
 ```
 
-### 4. Golden Dataset Ablation Benchmark (`B0`..`B3`)
-Runs 4 controlled configurations (`B0_vector_only`, `B1_hybrid_bm25_vector`, `B2_hybrid_bm25_vector_graph`, `B3_full_veknow_pipeline`) against identical corpus & fixed metric denominators, writing reports to `reports/ablation_v1.json` and `reports/ablation_v1.md`:
+### 5. Running the Web Console Locally
 ```bash
+# Terminal 1: Python Knowledge Engine (optional: RERANKER_BACKEND=cross-encoder)
 cd services/knowledge-engine
-PYTHONPATH=. python3 -m know_ai.eval.run_ablation
-```
+PYTHONPATH=. .venv/bin/python -m know_ai.server --host 127.0.0.1 --port 8001 --reference-time 2026-06-01T00:00:00Z
 
-### 5. Manual Local Dual-Service Run
-```bash
-# Terminal 1: Python Knowledge Engine
-cd services/knowledge-engine
-PYTHONPATH=. python3 -m know_ai.server --host 127.0.0.1 --port 8001
-
-# Terminal 2: Go Gateway & Sync Engine
+# Terminal 2: Go Gateway
 cd services/gateway-sync
 GATEWAY_ADDR=127.0.0.1:8080 ENGINE_BASE_URL=http://127.0.0.1:8001 go run ./cmd/gateway
+
+# Terminal 3: Web Console (proxies /v1 and /healthz to 127.0.0.1:8080)
+cd apps/web
+pnpm run dev
+```
+
+### 6. Turnkey Containerized Deployment (Full Stack via Docker Compose)
+Start the entire production-adapter stack (`etcd`, `minio`, `milvus`, `neo4j`, `kafka`, `kafka-init`, `knowledge-engine`, `gateway-sync`, and Nginx-served `web`) with a single command:
+```bash
+# Build and start all services (binds to 127.0.0.1 by default; set BIND_HOST=0.0.0.0 for LAN/VM demos)
+docker compose -f deploy/docker-compose.yml --profile app up -d --build
+
+# Verify all 8 running services reach healthy (plus kafka-init Exited 0)
+docker compose -f deploy/docker-compose.yml --profile app ps -a
+
+# Open the Web Debugging & Evaluation Console (Nginx reverse-proxies /v1/ and /healthz to gateway-sync)
+open http://127.0.0.1:4173
+```
+
+Optional overrides (via `deploy/.env` copied from `deploy/.env.example`, or inline env vars):
+- `DOCKER_LIBRARY_MIRROR=docker.io/library` / `DOCKER_HUB_MIRROR=docker.io` — base and Docker Hub infra images default to `docker.m.daocloud.io/library` and `docker.m.daocloud.io` so China networks build and pull out of the box without `auth.docker.io` timeouts; overseas users can switch to `docker.io/library` and `docker.io` if desired.
+- `BIND_HOST=0.0.0.0` / `WEB_PORT=4173` — expose to LAN/VM hosts.
+- `CORS_ALLOWED_ORIGINS=https://knowai.prod.internal` — allow additional non-localhost browser origins.
+- `KNOW_AI_ABSTENTION_THRESHOLD=0.36` — tune the Abstention Gate confidence threshold (`[0.0, 1.0]`).
+- `KNOW_AI_EXTRAS=infra,rerank` + `RERANKER_BACKEND=cross-encoder` — bake neural `sentence-transformers` into `knowledge-engine`.
+
+To stop or reset the containerized stack:
+```bash
+# Stop containers (preserve data volumes)
+docker compose -f deploy/docker-compose.yml --profile app down
+
+# Full teardown including Kafka/Milvus/Neo4j volumes
+docker compose -f deploy/docker-compose.yml --profile app down -v
+```
+
+### 7. Managing Local Infrastructure Only (Host-Run App Services)
+```bash
+docker compose -f deploy/docker-compose.yml up -d kafka kafka-init etcd minio milvus neo4j
+docker compose -f deploy/docker-compose.yml down -v
 ```

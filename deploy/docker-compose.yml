@@ -1,99 +1,247 @@
 services:
   kafka:
-    image: apache/kafka:3.8.0
+    image: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}/apache/kafka:3.8.0
     container_name: know-ai-kafka
+    mem_limit: 1024m
     ports:
-      - "9092:9092"
+      - "${BIND_HOST:-127.0.0.1}:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://127.0.0.1:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
-      interval: 15s
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
       timeout: 10s
-      retries: 5
+      retries: 10
+      start_period: 15s
 
-  qdrant:
-    image: qdrant/qdrant:v1.12.1
-    container_name: know-ai-qdrant
-    ports:
-      - "6333:6333"
-      - "6334:6334"
+  kafka-init:
+    image: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}/apache/kafka:3.8.0
+    container_name: know-ai-kafka-init
+    mem_limit: 512m
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "${KAFKA_TOPIC_SYNC:-knowai.docs.sync}" --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "${KAFKA_TOPIC_DLQ:-knowai.docs.dlq}" --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+    restart: "no"
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: know-ai-etcd
+    mem_limit: 512m
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
     volumes:
-      - qdrant_data:/qdrant/storage
+      - etcd_data:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:6333/readyz || exit 1"]
+      test: ["CMD", "etcdctl", "endpoint", "health"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: know-ai-minio
+    user: "0"
+    mem_limit: 512m
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:9000:9000"
+      - "${BIND_HOST:-127.0.0.1}:9001:9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ACCESS_KEY:-minioadmin}"
+      MINIO_ROOT_PASSWORD: "${MINIO_SECRET_KEY:-minioadmin}"
+      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:-minioadmin}"
+      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:-minioadmin}"
+    volumes:
+      - minio_data:/minio_data
+    command: ["server", "/minio_data", "--console-address", ":9001"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ \"$$line\" == *200* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  milvus:
+    image: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}/milvusdb/milvus:v2.5.4
+    container_name: know-ai-milvus
+    mem_limit: 2048m
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MQ_TYPE: rocksmq
+    volumes:
+      - milvus_data:/var/lib/milvus
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:19530:19530"
+      - "${BIND_HOST:-127.0.0.1}:9091:9091"
+    command: ["milvus", "run", "standalone"]
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
 
   neo4j:
-    image: neo4j:5.24-community
+    image: ${DOCKER_LIBRARY_MIRROR:-docker.m.daocloud.io/library}/neo4j:5.24-community
     container_name: know-ai-neo4j
+    mem_limit: 1536m
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "${BIND_HOST:-127.0.0.1}:7474:7474"
+      - "${BIND_HOST:-127.0.0.1}:7687:7687"
     environment:
-      # Provide NEO4J_AUTH via local .env or shell in Phase 2 (e.g., neo4j/<password>); never commit secrets.
-      NEO4J_AUTH: "${NEO4J_AUTH:-none}"
-      NEO4J_PLUGINS: '["apoc"]'
+      # Configure local dev credentials via deploy/.env or environment variables; never commit real secrets.
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-change_me_local_dev}"
+      NEO4J_server_memory_heap_initial__size: "${NEO4J_HEAP_INITIAL:-256m}"
+      NEO4J_server_memory_heap_max__size: "${NEO4J_HEAP_MAX:-768m}"
+      NEO4J_server_memory_pagecache_size: "${NEO4J_PAGECACHE_SIZE:-256m}"
     volumes:
       - neo4j_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
 
   knowledge-engine:
+    profiles: ["app"]
     build:
       context: ../services/knowledge-engine
       dockerfile: Dockerfile
+      args:
+        DOCKER_LIBRARY_MIRROR: "${DOCKER_LIBRARY_MIRROR:-docker.m.daocloud.io/library}"
+        EXTRAS: "${KNOW_AI_EXTRAS:-infra}"
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
     container_name: know-ai-knowledge-engine
+    mem_limit: 1024m
+    restart: unless-stopped
     ports:
-      - "8001:8001"
+      - "${BIND_HOST:-127.0.0.1}:8001:8001"
+    volumes:
+      - ../data:/app/data:ro
+      - ../reports:/app/reports:ro
     environment:
       KNOW_AI_HOST: "0.0.0.0"
       KNOW_AI_PORT: "8001"
-      KNOW_AI_EMBEDDER_BACKEND: "${KNOW_AI_EMBEDDER_BACKEND:-deterministic}"
-      KNOW_AI_RERANKER_BACKEND: "${KNOW_AI_RERANKER_BACKEND:-deterministic}"
-      KNOW_AI_VECTOR_STORE_BACKEND: "${KNOW_AI_VECTOR_STORE_BACKEND:-memory}"
-      KNOW_AI_GRAPH_STORE_BACKEND: "${KNOW_AI_GRAPH_STORE_BACKEND:-memory}"
-      KNOW_AI_QDRANT_URL: "${KNOW_AI_QDRANT_URL:-http://qdrant:6333}"
-      KNOW_AI_NEO4J_URI: "${KNOW_AI_NEO4J_URI:-bolt://neo4j:7687}"
+      KNOW_AI_CORPUS_DIR: "/app/data/corpus_v1"
+      KNOW_AI_REPORTS_DIR: "/app/reports"
+      KNOW_AI_REFERENCE_TIME: "${KNOW_AI_REFERENCE_TIME:-2026-06-01T00:00:00Z}"
+      VECTOR_STORE_BACKEND: "${VECTOR_STORE_BACKEND:-milvus}"
+      GRAPH_STORE_BACKEND: "${GRAPH_STORE_BACKEND:-neo4j}"
+      MILVUS_URI: "${MILVUS_URI_INTERNAL:-http://milvus:19530}"
+      MILVUS_COLLECTION: "${MILVUS_COLLECTION:-knowai_chunks}"
+      NEO4J_URI: "${NEO4J_URI_INTERNAL:-bolt://neo4j:7687}"
+      NEO4J_USER: "${NEO4J_USER:-neo4j}"
+      NEO4J_PASSWORD: "${NEO4J_PASSWORD:-change_me_local_dev}"
       KNOW_AI_ABSTENTION_THRESHOLD: "${KNOW_AI_ABSTENTION_THRESHOLD:-0.36}"
+      KNOW_AI_BACKEND_CONNECT_RETRIES: "${KNOW_AI_BACKEND_CONNECT_RETRIES:-12}"
+      KNOW_AI_BACKEND_CONNECT_BACKOFF_SEC: "${KNOW_AI_BACKEND_CONNECT_BACKOFF_SEC:-2.0}"
+      RERANKER_BACKEND: "${RERANKER_BACKEND:-deterministic}"
+      CROSS_ENCODER_MODEL: "${CROSS_ENCODER_MODEL:-cross-encoder/ms-marco-MiniLM-L-6-v2}"
+      HF_ENDPOINT: "${HF_ENDPOINT:-https://hf-mirror.com}"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
     depends_on:
-      - qdrant
-      - neo4j
+      milvus:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
 
   gateway-sync:
+    profiles: ["app"]
     build:
       context: ../services/gateway-sync
       dockerfile: Dockerfile
+      args:
+        DOCKER_LIBRARY_MIRROR: "${DOCKER_LIBRARY_MIRROR:-docker.m.daocloud.io/library}"
+        GOPROXY: "${GOPROXY:-https://goproxy.cn,direct}"
     container_name: know-ai-gateway-sync
+    mem_limit: 512m
+    restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${BIND_HOST:-127.0.0.1}:8080:8080"
     environment:
       GATEWAY_ADDR: ":8080"
       ENGINE_BASE_URL: "http://knowledge-engine:8001"
-      ENGINE_TIMEOUT_MS: "5000"
-      SYNC_BUS_BACKEND: "${SYNC_BUS_BACKEND:-memory}"
-      KAFKA_BROKERS: "${KAFKA_BROKERS:-kafka:9092}"
-      KAFKA_TOPIC_SYNC: "${KAFKA_TOPIC_SYNC:-know_ai.sync.events}"
-      KAFKA_TOPIC_DLQ: "${KAFKA_TOPIC_DLQ:-know_ai.sync.dlq}"
+      ENGINE_TIMEOUT_MS: "${ENGINE_TIMEOUT_MS:-10000}"
+      EVENT_BUS_BACKEND: "${EVENT_BUS_BACKEND:-kafka}"
+      KAFKA_BROKERS: "${KAFKA_BROKERS_INTERNAL:-kafka:29092}"
+      KAFKA_TOPIC_SYNC: "${KAFKA_TOPIC_SYNC:-knowai.docs.sync}"
+      KAFKA_TOPIC_DLQ: "${KAFKA_TOPIC_DLQ:-knowai.docs.dlq}"
+      KAFKA_CONSUMER_GROUP: "${KAFKA_CONSUMER_GROUP:-knowai-gateway-sync}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+    healthcheck:
+      test: ["CMD", "/app/gateway", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     depends_on:
-      - kafka
-      - knowledge-engine
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      knowledge-engine:
+        condition: service_healthy
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ../apps/web
+      dockerfile: Dockerfile
+      args:
+        DOCKER_LIBRARY_MIRROR: "${DOCKER_LIBRARY_MIRROR:-docker.m.daocloud.io/library}"
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmmirror.com}"
+    container_name: know-ai-web
+    mem_limit: 128m
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-4173}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    depends_on:
+      gateway-sync:
+        condition: service_healthy
 
 volumes:
-  qdrant_data:
+  etcd_data:
+  minio_data:
+  milvus_data:
   neo4j_data:

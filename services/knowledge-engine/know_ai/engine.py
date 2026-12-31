@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import math
+import os
 import threading
 import time
 from typing import Any
 
 from know_ai.compiler import (
+    GraphStore,
     InMemoryGraphStore,
     MarkdownStructureParser,
+    Neo4jGraphStore,
     OntologyGraphBuilder,
     VersionGovernanceEngine,
 )
@@ -17,14 +21,100 @@ from know_ai.models import CompiledChunk, DocumentEnvelope, QueryRequest, QueryR
 from know_ai.retrieval import (
     BM25Retriever,
     CrossEncoderReranker,
+    DEFAULT_CROSS_ENCODER_MODEL,
     DeterministicCrossEncoder,
     DeterministicDenseEmbedder,
     Embedder,
     HybridRetrievalPipeline,
     InMemoryVectorStore,
+    MilvusVectorStore,
     PipelineConfig,
+    SentenceTransformersCrossEncoder,
     VectorStore,
 )
+
+
+def _env_first(*names: str, default: str = "") -> str:
+    for name in names:
+        val = os.environ.get(name)
+        if val is not None and val.strip() != "":
+            return val.strip()
+    return default
+
+
+def create_vector_store_from_env(embedder: Embedder | None = None) -> VectorStore:
+    """Create the configured VectorStore backend ('memory' or 'milvus')."""
+    emb = embedder or DeterministicDenseEmbedder()
+    backend = _env_first("VECTOR_STORE_BACKEND", "KNOW_AI_VECTOR_STORE_BACKEND", default="memory").lower()
+    if backend == "memory":
+        return InMemoryVectorStore(emb)
+    if backend == "milvus":
+        uri = _env_first("MILVUS_URI", "KNOW_AI_MILVUS_URI", default="http://127.0.0.1:19530")
+        collection = _env_first("MILVUS_COLLECTION", "KNOW_AI_MILVUS_COLLECTION", default="knowai_chunks")
+        token = _env_first("MILVUS_TOKEN", default="")
+        metric = _env_first("MILVUS_METRIC_TYPE", default="COSINE")
+        return MilvusVectorStore(
+            uri=uri,
+            collection_name=collection,
+            embedder=emb,
+            token=token,
+            metric_type=metric,
+        )
+    raise ValueError(f"Unsupported VECTOR_STORE_BACKEND {backend!r} (expected 'memory' or 'milvus')")
+
+
+def create_graph_store_from_env() -> GraphStore:
+    """Create the configured GraphStore backend ('memory' or 'neo4j')."""
+    backend = _env_first("GRAPH_STORE_BACKEND", "KNOW_AI_GRAPH_STORE_BACKEND", default="memory").lower()
+    if backend == "memory":
+        return InMemoryGraphStore()
+    if backend == "neo4j":
+        uri = _env_first("NEO4J_URI", "KNOW_AI_NEO4J_URI", default="bolt://127.0.0.1:7687")
+        user = _env_first("NEO4J_USER", "KNOW_AI_NEO4J_USER", default="")
+        password = _env_first("NEO4J_PASSWORD", "KNOW_AI_NEO4J_PASSWORD", default="")
+        if not user and not password:
+            raw_auth = _env_first("NEO4J_AUTH", default="")
+            if raw_auth and raw_auth.lower() != "none" and "/" in raw_auth:
+                user, password = raw_auth.split("/", 1)
+        if not user and password:
+            user = "neo4j"
+        database = _env_first("NEO4J_DATABASE", default="") or None
+        return Neo4jGraphStore(uri=uri, user=user, password=password, database=database)
+    raise ValueError(f"Unsupported GRAPH_STORE_BACKEND {backend!r} (expected 'memory' or 'neo4j')")
+
+
+def create_reranker_from_env() -> CrossEncoderReranker:
+    """Create the configured CrossEncoderReranker backend ('deterministic' or 'cross-encoder')."""
+    backend = _env_first("RERANKER_BACKEND", "KNOW_AI_RERANKER_BACKEND", default="deterministic").lower()
+    if backend == "deterministic":
+        return DeterministicCrossEncoder()
+    if backend in {"cross-encoder", "cross_encoder"}:
+        model_name = _env_first(
+            "CROSS_ENCODER_MODEL",
+            "KNOW_AI_CROSS_ENCODER_MODEL",
+            default=DEFAULT_CROSS_ENCODER_MODEL,
+        )
+        device = _env_first("CROSS_ENCODER_DEVICE", default="cpu")
+        return SentenceTransformersCrossEncoder(model_name=model_name, device=device)
+    raise ValueError(f"Unsupported RERANKER_BACKEND {backend!r} (expected 'deterministic' or 'cross-encoder')")
+
+
+def parse_abstention_threshold_from_env(default: float = 0.36) -> float:
+    """Parse KNOW_AI_ABSTENTION_THRESHOLD as a finite float in [0.0, 1.0]."""
+    raw = os.environ.get("KNOW_AI_ABSTENTION_THRESHOLD")
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        val = float(raw.strip())
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid KNOW_AI_ABSTENTION_THRESHOLD {raw!r}: must be a float in [0.0, 1.0]"
+        ) from exc
+    if not math.isfinite(val) or val < 0.0 or val > 1.0:
+        raise ValueError(
+            f"Invalid KNOW_AI_ABSTENTION_THRESHOLD {raw!r}: must be in [0.0, 1.0]"
+        )
+    return val
 
 
 class KnowledgeEngine:
@@ -35,26 +125,28 @@ class KnowledgeEngine:
         *,
         embedder: Embedder | None = None,
         vector_store: VectorStore | None = None,
+        graph_store: GraphStore | None = None,
         reranker: CrossEncoderReranker | None = None,
         reference_time: str | None = None,
         default_config: PipelineConfig | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self.parser = MarkdownStructureParser()
-        self.graph_store = InMemoryGraphStore()
+        self.graph_store: GraphStore = graph_store or InMemoryGraphStore()
         self.ontology_builder = OntologyGraphBuilder(self.graph_store)
         self.governance = VersionGovernanceEngine(self.graph_store, reference_time=reference_time)
         self.bm25 = BM25Retriever()
-        self.vector_store = vector_store or InMemoryVectorStore(embedder or DeterministicDenseEmbedder())
+        self.vector_store: VectorStore = vector_store or InMemoryVectorStore(embedder or DeterministicDenseEmbedder())
         self.reranker = reranker or DeterministicCrossEncoder()
+        self.default_config = default_config or PipelineConfig()
         self.pipeline = HybridRetrievalPipeline(
             bm25=self.bm25,
             vector_store=self.vector_store,
             graph_store=self.graph_store,
             reranker=self.reranker,
+            config=self.default_config,
         )
         self.generator = GroundedAnswerBuilder()
-        self.default_config = default_config or PipelineConfig()
 
         # Registries for idempotent upsert/delete and reconciliation snapshots
         self._docs: dict[str, DocumentEnvelope] = {}
@@ -63,9 +155,68 @@ class KnowledgeEngine:
         self._write_count: int = 0
         self._noop_count: int = 0
 
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        reference_time: str | None = None,
+        default_config: PipelineConfig | None = None,
+    ) -> "KnowledgeEngine":
+        """Construct a KnowledgeEngine wired to env-selected VectorStore, GraphStore, and Reranker backends."""
+        if default_config is None:
+            threshold = parse_abstention_threshold_from_env()
+            default_config = PipelineConfig(abstention_threshold=threshold)
+        embedder = DeterministicDenseEmbedder()
+        vector_store = create_vector_store_from_env(embedder)
+        graph_store = create_graph_store_from_env()
+        reranker = create_reranker_from_env()
+        return cls(
+            embedder=embedder,
+            vector_store=vector_store,
+            graph_store=graph_store,
+            reranker=reranker,
+            reference_time=reference_time,
+            default_config=default_config,
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            self.vector_store.close()
+            self.graph_store.close()
+
     def register_ontology(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
         with self._lock:
             self.ontology_builder.register_ontology_terms(tenant_id, terms)
+
+    def _snapshot_tenant_governance(self, tenant_id: str) -> dict[str, tuple[str | None, tuple[str, ...]]]:
+        snap: dict[str, tuple[str | None, tuple[str, ...]]] = {}
+        for doc_id, doc in self._docs.items():
+            if doc.tenant_id == tenant_id:
+                snap[doc_id] = (
+                    self.governance.get_document_status(doc_id),
+                    tuple(self.governance.get_conflicts(doc_id)),
+                )
+        return snap
+
+    def _sync_governance_updates(
+        self,
+        tenant_id: str,
+        before: dict[str, tuple[str | None, tuple[str, ...]]],
+        exclude_doc_id: str | None = None,
+    ) -> None:
+        """Re-upsert any sibling documents whose lifecycle/conflict metadata changed during governance."""
+        for doc_id, doc in self._docs.items():
+            if doc.tenant_id != tenant_id or doc_id == exclude_doc_id:
+                continue
+            cur = (
+                self.governance.get_document_status(doc_id),
+                tuple(self.governance.get_conflicts(doc_id)),
+            )
+            if before.get(doc_id) != cur:
+                cids = self._doc_chunk_ids.get(doc_id, [])
+                affected = [self._chunks[cid] for cid in cids if cid in self._chunks]
+                if affected:
+                    self.vector_store.upsert_chunks(affected)
 
     def compile_upsert(self, envelope: DocumentEnvelope) -> dict[str, Any]:
         """Idempotently compile, govern, and index a document envelope."""
@@ -95,6 +246,8 @@ class KnowledgeEngine:
                     "lifecycle_status": self.governance.get_document_status(envelope.doc_id) or "active",
                 }
 
+            before_gov = self._snapshot_tenant_governance(envelope.tenant_id)
+
             # Remove previous version of same doc_id if replacing in-place
             if existing is not None:
                 self._remove_doc_indexes(existing.tenant_id, existing.doc_id)
@@ -109,9 +262,10 @@ class KnowledgeEngine:
             # Recompute version lifecycle & conflicts across tenant
             self.governance.register_document(envelope, chunks)
 
-            # Index in BM25 & Vector stores
+            # Index in BM25 & Vector stores (plus propagate any lifecycle/conflict changes to sibling docs)
             self.bm25.upsert_chunks(chunks)
             self.vector_store.upsert_chunks(chunks)
+            self._sync_governance_updates(envelope.tenant_id, before_gov, exclude_doc_id=envelope.doc_id)
             self._write_count += 1
 
             return {
@@ -136,15 +290,19 @@ class KnowledgeEngine:
             if tenant_id and existing.tenant_id != tenant_id:
                 raise PermissionError(f"Tenant mismatch for delete of {doc_id}")
 
-            self._remove_doc_indexes(existing.tenant_id, doc_id)
+            doc_tenant = existing.tenant_id
+            before_gov = self._snapshot_tenant_governance(doc_tenant)
+
+            self._remove_doc_indexes(doc_tenant, doc_id)
             del self._docs[doc_id]
             self.governance.remove_document(doc_id)
+            self._sync_governance_updates(doc_tenant, before_gov)
             self._write_count += 1
             return {"status": "deleted", "doc_id": doc_id}
 
     def _remove_doc_indexes(self, tenant_id: str, doc_id: str) -> None:
         self.bm25.delete_document(doc_id)
-        self.vector_store.delete_document(doc_id)
+        self.vector_store.delete_document(doc_id, tenant_id=tenant_id)
         self.graph_store.delete_document(tenant_id, doc_id)
         for cid in self._doc_chunk_ids.pop(doc_id, []):
             self._chunks.pop(cid, None)
@@ -157,7 +315,9 @@ class KnowledgeEngine:
 
         with self._lock:
             cfg = config or (
-                PipelineConfig.from_dict(req.pipeline_config) if req.pipeline_config else self.default_config
+                PipelineConfig.from_dict(req.pipeline_config, base=self.default_config)
+                if req.pipeline_config
+                else self.default_config
             )
             retrieved, latency = self.pipeline.retrieve(req, self._chunks, config=cfg)
 
@@ -198,6 +358,8 @@ class KnowledgeEngine:
                         "tenant_id": doc.tenant_id,
                         "version": doc.version,
                         "content_hash": doc.content_hash,
+                        "chunk_count": len(self._doc_chunk_ids.get(doc.doc_id, [])),
+                        "acl_scopes": list(doc.acl_scopes),
                         "lifecycle_status": self.governance.get_document_status(doc.doc_id) or "active",
                         "conflict_doc_ids": self.governance.get_conflicts(doc.doc_id),
                     }
@@ -205,13 +367,57 @@ class KnowledgeEngine:
             items.sort(key=lambda d: d["doc_id"])
             return items
 
-    def stats(self) -> dict[str, Any]:
+    def backend_status(self) -> dict[str, Any]:
         with self._lock:
             return {
-                "documents": len(self._docs),
-                "chunks": len(self._chunks),
+                "vector_store": self.vector_store.backend_info(),
+                "graph_store": self.graph_store.backend_info(),
+                "reranker": self.reranker.backend_info(),
+            }
+
+    def stats(self, tenant_id: str | None = None) -> dict[str, Any]:
+        with self._lock:
+            if tenant_id:
+                docs = [d for d in self._docs.values() if d.tenant_id == tenant_id]
+                chunks = [c for c in self._chunks.values() if c.tenant_id == tenant_id]
+            else:
+                docs = list(self._docs.values())
+                chunks = list(self._chunks.values())
+            return {
+                "documents": len(docs),
+                "chunks": len(chunks),
                 "write_count": self._write_count,
                 "noop_count": self._noop_count,
-                "lifecycle_counts": self.governance.summarize_statuses(self._chunks.values()),
-                "graph": self.graph_store.stats(),
+                "lifecycle_counts": self.governance.summarize_statuses(chunks),
+                "graph": self.graph_store.stats(tenant_id=tenant_id),
+                "backends": self.backend_status(),
+            }
+
+    def overview(self, tenant_id: str | None = None) -> dict[str, Any]:
+        """Read-only corpus, lifecycle, backend, and graph preview snapshot for Phase 2B Web Console."""
+        with self._lock:
+            docs = self.list_documents(tenant_id=tenant_id)
+            chunks = [
+                c
+                for c in self._chunks.values()
+                if tenant_id is None or c.tenant_id == tenant_id
+            ]
+            graph_preview = self.graph_store.preview_graph(tenant_id=tenant_id)
+            return {
+                "service": "knowledge-engine",
+                "tenant_id": tenant_id,
+                "backends": self.backend_status(),
+                "corpus": {
+                    "documents": len(docs),
+                    "chunks": len(chunks),
+                    "write_count": self._write_count,
+                    "noop_count": self._noop_count,
+                    "document_list": docs,
+                },
+                "lifecycle_counts": self.governance.summarize_statuses(chunks),
+                "graph": {
+                    "stats": self.graph_store.stats(tenant_id=tenant_id),
+                    "nodes": graph_preview.get("nodes", []),
+                    "edges": graph_preview.get("edges", []),
+                },
             }

@@ -244,13 +244,24 @@ class QueryRequest:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "QueryRequest":
+        cfg = dict(data.get("pipeline_config") or {})
+        if "enable_bm25" in data and data["enable_bm25"] is not None:
+            cfg["enable_bm25"] = bool(data["enable_bm25"])
+        if "enable_vector" in data and data["enable_vector"] is not None:
+            cfg["enable_vector"] = bool(data["enable_vector"])
+        if "enable_graph" in data and data["enable_graph"] is not None:
+            cfg["enable_graph"] = bool(data["enable_graph"])
+        if "enable_rerank" in data and data["enable_rerank"] is not None:
+            cfg["enable_reranker"] = bool(data["enable_rerank"])
+        if "enable_reranker" in data and data["enable_reranker"] is not None:
+            cfg["enable_reranker"] = bool(data["enable_reranker"])
         return cls(
             query=str(data.get("query", "")).strip(),
             tenant_id=str(data.get("tenant_id", "")).strip(),
             acl_scopes=sorted({str(s).strip() for s in (data.get("acl_scopes") or []) if str(s).strip()}),
             top_k=max(1, min(int(data.get("top_k", 5)), 50)),
             include_deprecated=bool(data.get("include_deprecated", False)),
-            pipeline_config=dict(data.get("pipeline_config") or {}),
+            pipeline_config=cfg,
         )
 
 

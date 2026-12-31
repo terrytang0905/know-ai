@@ -40,6 +40,33 @@ class GraphStore(ABC):
     def delete_document(self, tenant_id: str, doc_id: str) -> None:
         ...
 
+    def delete_doc(self, tenant_id: str, doc_id: str) -> None:
+        self.delete_document(tenant_id, doc_id)
+
+    def delete_governance_edges(
+        self,
+        tenant_id: str,
+        relations: set[str],
+        doc_id_prefix: str = "__gov__:",
+    ) -> None:
+        return None
+
+    def upsert_doc_graph(
+        self,
+        tenant_id: str,
+        doc_id: str,
+        entities: list[EntityNode],
+        edges: list[RelationEdge],
+        chunk_links: dict[str, list[str]],
+    ) -> None:
+        self.delete_document(tenant_id, doc_id)
+        for node in entities:
+            self.upsert_entity(node)
+        for edge in edges:
+            self.upsert_edge(edge)
+        for chunk_id, eids in chunk_links.items():
+            self.link_chunk_entities(tenant_id, doc_id, chunk_id, eids)
+
     @abstractmethod
     def resolve_entities(self, tenant_id: str, text: str) -> list[str]:
         ...
@@ -56,8 +83,23 @@ class GraphStore(ABC):
         ...
 
     @abstractmethod
-    def stats(self) -> dict[str, int]:
+    def stats(self, tenant_id: str | None = None) -> dict[str, int]:
         ...
+
+    def preview_graph(
+        self,
+        tenant_id: str | None = None,
+        *,
+        limit_nodes: int = 50,
+        limit_edges: int = 100,
+    ) -> dict[str, Any]:
+        return {"nodes": [], "edges": []}
+
+    def backend_info(self) -> dict[str, Any]:
+        return {"backend": "memory", "status": "ok"}
+
+    def close(self) -> None:
+        return None
 
 
 class InMemoryGraphStore(GraphStore):
@@ -245,7 +287,16 @@ class InMemoryGraphStore(GraphStore):
 
         return entity_scores, dict(entity_paths), dict(chunk_scores), dict(chunk_paths)
 
-    def stats(self) -> dict[str, int]:
+    def stats(self, tenant_id: str | None = None) -> dict[str, int]:
+        if tenant_id:
+            ent_count = sum(1 for (t_id, _) in self._nodes if t_id == tenant_id)
+            edge_count = len(self._edges.get(tenant_id, []))
+            link_count = sum(len(v) for (t_id, _), v in self._entity_chunks.items() if t_id == tenant_id)
+            return {
+                "entities": ent_count,
+                "edges": edge_count,
+                "chunk_entity_links": link_count,
+            }
         total_edges = sum(len(v) for v in self._edges.values())
         total_links = sum(len(v) for v in self._entity_chunks.values())
         return {
@@ -254,49 +305,51 @@ class InMemoryGraphStore(GraphStore):
             "chunk_entity_links": total_links,
         }
 
-
-class Neo4jGraphStoreAdapter(GraphStore):
-    """Phase 2 adapter stub for Neo4j (kept offline-safe in Phase 1)."""
-
-    def __init__(self, uri: str, auth: tuple[str, str] | None = None) -> None:
-        self.uri = uri
-        self.auth = auth
-
-    def _not_configured(self) -> None:
-        raise RuntimeError(
-            f"Neo4jGraphStoreAdapter ({self.uri}) is a Phase 2 adapter stub. "
-            "Install `neo4j` driver and enable live Neo4j in Phase 2."
-        )
-
-    def upsert_entity(self, node: EntityNode) -> None:
-        self._not_configured()
-
-    def upsert_edge(self, edge: RelationEdge) -> None:
-        self._not_configured()
-
-    def link_chunk_entities(self, tenant_id: str, doc_id: str, chunk_id: str, entity_ids: list[str]) -> None:
-        self._not_configured()
-
-    def delete_document(self, tenant_id: str, doc_id: str) -> None:
-        self._not_configured()
-
-    def resolve_entities(self, tenant_id: str, text: str) -> list[str]:
-        self._not_configured()
-        return []
-
-    def expand_subgraph(
+    def preview_graph(
         self,
-        tenant_id: str,
-        seed_entity_ids: list[str],
+        tenant_id: str | None = None,
         *,
-        max_hops: int = 2,
-        allowed_relations: set[str] | None = None,
-    ) -> tuple[dict[str, float], dict[str, list[str]], dict[str, float], dict[str, list[str]]]:
-        self._not_configured()
-        return {}, {}, {}, {}
+        limit_nodes: int = 50,
+        limit_edges: int = 100,
+    ) -> dict[str, Any]:
+        nodes = [
+            {
+                "entity_id": n.entity_id,
+                "name": n.name,
+                "entity_type": n.entity_type,
+                "tenant_id": n.tenant_id,
+                "aliases": list(n.aliases),
+            }
+            for (t_id, _), n in sorted(self._nodes.items())
+            if tenant_id is None or t_id == tenant_id
+        ][:limit_nodes]
 
-    def stats(self) -> dict[str, int]:
-        return {"entities": 0, "edges": 0, "chunk_entity_links": 0}
+        edges: list[dict[str, Any]] = []
+        for t_id, t_edges in sorted(self._edges.items()):
+            if tenant_id is not None and t_id != tenant_id:
+                continue
+            for e in t_edges:
+                edges.append(
+                    {
+                        "source_id": e.source_id,
+                        "relation": e.relation,
+                        "target_id": e.target_id,
+                        "doc_id": e.doc_id,
+                        "tenant_id": e.tenant_id,
+                        "weight": e.weight,
+                    }
+                )
+        edges.sort(key=lambda item: (item["source_id"], item["relation"], item["target_id"]))
+        return {"nodes": nodes, "edges": edges[:limit_edges]}
+
+    def backend_info(self) -> dict[str, Any]:
+        st = self.stats()
+        return {
+            "backend": "memory",
+            "status": "ok",
+            "entities": st["entities"],
+            "edges": st["edges"],
+        }
 
 
 class OntologyGraphBuilder:
@@ -322,10 +375,13 @@ class OntologyGraphBuilder:
             )
 
     def index_document(self, envelope: DocumentEnvelope, chunks: list[CompiledChunk]) -> list[str]:
-        """Extract document-level & chunk-level entities and typed relations."""
+        """Idempotently extract document-level & chunk-level entities and typed relations."""
         tenant_id = envelope.tenant_id
         doc_id = envelope.doc_id
         meta = envelope.metadata or {}
+
+        # Remove stale edges/chunk links for this (tenant_id, doc_id) before writing updated state
+        self.store.delete_document(tenant_id, doc_id)
 
         # 1. Register primary document entity & declared entities/aliases from metadata
         primary_entity = str(meta.get("primary_entity") or doc_id).strip()

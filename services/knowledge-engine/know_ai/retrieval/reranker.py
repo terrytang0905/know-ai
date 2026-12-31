@@ -1,13 +1,26 @@
-"""Cross-Encoder reranker interface, deterministic offline scorer, and ST adapter."""
+"""Cross-Encoder reranker interface, deterministic offline scorer, and neural ST adapter."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
-from typing import Callable
+import os
+from typing import Any, Callable
 
 from know_ai.models import RetrievedChunk
 from know_ai.text import extract_code_identifiers, tokenize
+
+DEFAULT_CROSS_ENCODER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+
+def sigmoid_logit(raw: float) -> float:
+    """Numerically stable sigmoid mapping raw Cross-Encoder logits into (0.0, 1.0)."""
+    clamped = max(-60.0, min(60.0, float(raw)))
+    if clamped >= 0.0:
+        z = math.exp(-clamped)
+        return 1.0 / (1.0 + z)
+    z = math.exp(clamped)
+    return z / (1.0 + z)
 
 
 class CrossEncoderReranker(ABC):
@@ -23,6 +36,9 @@ class CrossEncoderReranker(ABC):
         query_entities: list[str] | None = None,
     ) -> list[RetrievedChunk]:
         ...
+
+    def backend_info(self) -> dict[str, Any]:
+        return {"backend": "deterministic", "model": "deterministic-cross-feature-v1", "status": "ok"}
 
 
 class DeterministicCrossEncoder(CrossEncoderReranker):
@@ -182,13 +198,29 @@ class DeterministicCrossEncoder(CrossEncoderReranker):
         candidates.sort(key=lambda c: (-c.rerank_score, -c.rrf_score, c.chunk.chunk_id))
         return candidates
 
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "deterministic",
+            "model": "deterministic-cross-feature-v1",
+            "status": "ok",
+        }
+
 
 class SentenceTransformersCrossEncoder(CrossEncoderReranker):
-    """Optional Phase 2 Cross-Encoder adapter using sentence-transformers."""
+    """Phase 2B neural Cross-Encoder adapter using sentence-transformers."""
 
-    def __init__(self, model_name: str = "BAAI/bge-reranker-base") -> None:
-        self.model_name = model_name
-        self._model = None
+    def __init__(
+        self,
+        model_name: str = DEFAULT_CROSS_ENCODER_MODEL,
+        *,
+        device: str | None = None,
+        model: Any | None = None,
+    ) -> None:
+        self.model_name = (model_name or DEFAULT_CROSS_ENCODER_MODEL).strip()
+        if not self.model_name:
+            raise ValueError("CROSS_ENCODER_MODEL must not be empty")
+        self.device = (device or os.environ.get("CROSS_ENCODER_DEVICE", "cpu")).strip() or "cpu"
+        self._model = model
 
     def _load(self):
         if self._model is None:
@@ -196,11 +228,15 @@ class SentenceTransformersCrossEncoder(CrossEncoderReranker):
                 from sentence_transformers import CrossEncoder  # type: ignore
             except ImportError as exc:
                 raise RuntimeError(
-                    "sentence-transformers is not installed. Use DeterministicCrossEncoder in Phase 1 "
-                    "or install optional prod dependencies."
+                    "sentence-transformers is required for RERANKER_BACKEND=cross-encoder. "
+                    "Install with: uv pip install -e '.[rerank]'"
                 ) from exc
-            self._model = CrossEncoder(self.model_name)
+            self._model = CrossEncoder(self.model_name, device=self.device)
         return self._model
+
+    def warmup(self) -> None:
+        """Eagerly load the neural Cross-Encoder model into memory."""
+        self._load()
 
     def rerank(
         self,
@@ -216,7 +252,19 @@ class SentenceTransformersCrossEncoder(CrossEncoderReranker):
         pairs = [(query, f"{c.chunk.section_path}\n{c.chunk.text}") for c in candidates]
         scores = model.predict(pairs)
         for cand, raw in zip(candidates, scores):
-            # Convert logit to probability in (0, 1)
-            cand.rerank_score = 1.0 / (1.0 + math.exp(-float(raw)))
+            prob = sigmoid_logit(float(raw))
+            # Preserve principled version governance penalty when deprecated/expired chunks are included
+            if cand.chunk.lifecycle_status in {"deprecated", "expired"}:
+                prob = max(0.0, prob - 0.18)
+            cand.rerank_score = max(0.0, min(1.0, prob))
         candidates.sort(key=lambda c: (-c.rerank_score, -c.rrf_score, c.chunk.chunk_id))
         return candidates
+
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "cross-encoder",
+            "model": self.model_name,
+            "device": self.device,
+            "loaded": self._model is not None,
+            "status": "ok",
+        }

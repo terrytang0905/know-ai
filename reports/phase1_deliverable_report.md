@@ -7,7 +7,7 @@
 - **Run the controlled Golden Dataset v1 ablation benchmark (`B0`..`B3`)** (`PYTHONPATH=. python3 -m know_ai.eval.run_ablation`) to reproduce measured Recall@3, MRR@5, Abstention Accuracy, Hallucination Rate, Citation Support Rate, ACL Leaks, and P50/P95 Latency on strictly disjoint `dev_regression` and `blind_holdout` splits (`reports/ablation_v1.json`, `reports/ablation_v1.md`).
 - **Start both services manually** on localhost or review `deploy/docker-compose.yml` for Phase 2 Kafka + Qdrant + Neo4j deployment.
 
-## 2. Directory & File Summary (`/Users/zhenjietang/Documents/SynologyDrive/workspace/active/know-ai`)
+## 2. Directory & File Summary (`<repo-root>`)
 - **Documentation & Infra**:
   - `README.md` — Project overview, 4-layer architecture summary, and quick-start commands.
   - `docs/ARCHITECTURE.md` — veKnow 4-layer mapping to Go + Python, API/event contracts, ACL/lifecycle governance model, latency telemetry, Golden Dataset methodology, limitations, risks, and rollback plan.
@@ -67,6 +67,6 @@
 - **Unranked Graph Expansion Tradeoff**: As measured in `B2`, adding 1-2 hop graph candidates into raw RRF without reranking slightly lowers raw MRR@5 (`0.9333 -> 0.8667` dev, `1.0000 -> 0.9500` holdout); pairing Graph retrieval with Cross-Encoder reranking + Version Governance (`B3`) restores top-rank precision (`0.9556` dev, `1.0000` holdout) and eliminates hallucinations (`0.0000`).
 - **Go Installation Note**: Because local Homebrew uses the deprecated Intel `/usr/local` prefix on arm64 macOS 27 and timed out curling `raw.githubusercontent.com`, Go `1.27.5` (`darwin/arm64`) was installed cleanly from Google's official mirror (`golang.google.cn`) with SHA-256 verification into `~/.local/go` and symlinked into `~/.local/bin/go` and `~/.local/bin/gofmt`.
 - **Rollback Method**:
-  - Project files: `rm -rf /Users/zhenjietang/Documents/SynologyDrive/workspace/active/know-ai` (no other workspace directory was touched; no git commits or remote pushes were made).
+  - Project files: `rm -rf <repo-root>` (no other workspace directory was touched; no git commits or remote pushes were made).
   - Local Go toolchain (optional): `rm -rf ~/.local/go ~/.local/bin/go ~/.local/bin/gofmt`.
   - Feature-level rollback: individual retrieval/governance/abstention stages can be disabled via `PipelineConfig` flags.

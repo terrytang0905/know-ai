@@ -23,7 +23,14 @@ build/
 *.out
 
 # Environment & secret files
-.env*
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+
+# Frontend dependencies & build outputs
+apps/web/node_modules/
+apps/web/dist/
 
 # macOS metadata
 .DS_Store
