@@ -5,11 +5,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import hashlib
 import math
+import os
 import re
 from typing import Any, Callable
 
 from know_ai.models import CompiledChunk
 from know_ai.text import tokenize
+
+DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 
 # General-purpose bilingual enterprise concept clusters for deterministic offline dense embeddings.
 # These represent broad domain semantics (not corpus-specific answers).
@@ -36,7 +39,7 @@ _WORD_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]+")
 
 
 class Embedder(ABC):
-    """Pluggable embedding backend (Phase 1: deterministic offline; Phase 2: local/hosted model)."""
+    """Pluggable embedding backend (Phase 1: deterministic offline; Wave 2B: SentenceTransformers E5)."""
 
     @property
     @abstractmethod
@@ -46,6 +49,26 @@ class Embedder(ABC):
     @abstractmethod
     def embed(self, text: str) -> list[float]:
         ...
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed(text)
+
+    def embed_passage(self, text: str) -> list[float]:
+        return self.embed(text)
+
+    def embed_passages(self, texts: list[str]) -> list[list[float]]:
+        return [self.embed_passage(t) for t in texts]
+
+    def warmup(self) -> None:
+        return None
+
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "deterministic",
+            "model": "deterministic-concept-hash-v1",
+            "dimension": self.dimension,
+            "status": "ok",
+        }
 
 
 class DeterministicDenseEmbedder(Embedder):
@@ -110,6 +133,151 @@ class DeterministicDenseEmbedder(Embedder):
         sign = 1.0 if (h2 & 1) == 0 else -1.0
         vec[idx] += sign * weight
 
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "deterministic",
+            "model": "deterministic-concept-hash-v1",
+            "dimension": self._dim,
+            "status": "ok",
+        }
+
+
+class SentenceTransformersEmbedder(Embedder):
+    """Real multilingual semantic embedder backed by sentence-transformers (e.g. intfloat/multilingual-e5-small)."""
+
+    def __init__(
+        self,
+        model_name: str = DEFAULT_EMBEDDING_MODEL,
+        *,
+        device: str | None = None,
+        model: Any | None = None,
+        dimension: int | None = None,
+    ) -> None:
+        self.model_name = (model_name or DEFAULT_EMBEDDING_MODEL).strip()
+        if not self.model_name:
+            raise ValueError("EMBEDDING_MODEL must not be empty")
+        self.device = (device or os.environ.get("EMBEDDING_DEVICE", "cpu")).strip() or "cpu"
+        self._model = model
+        self._dimension = dimension
+        self._is_e5 = "e5" in self.model_name.lower()
+
+    def _load(self) -> Any:
+        if self._model is None:
+            try:
+                from sentence_transformers import SentenceTransformer  # type: ignore
+            except ImportError as exc:
+                raise RuntimeError(
+                    "sentence-transformers is required for EMBEDDER_BACKEND=sentence-transformers. "
+                    "Install with: uv pip install -e '.[rerank]'"
+                ) from exc
+            self._model = SentenceTransformer(self.model_name, device=self.device)
+        if self._dimension is None:
+            dim_fn = getattr(self._model, "get_embedding_dimension", None) or getattr(
+                self._model, "get_sentence_embedding_dimension", None
+            )
+            if callable(dim_fn):
+                dim_val = dim_fn()
+                if dim_val is not None:
+                    self._dimension = int(dim_val)
+        return self._model
+
+    def warmup(self) -> None:
+        """Eagerly load the embedding model and resolve its output dimension."""
+        self._load()
+
+    @property
+    def dimension(self) -> int:
+        if self._dimension is not None:
+            return self._dimension
+        if self._model is not None:
+            self._load()
+            if self._dimension is not None:
+                return self._dimension
+        low = self.model_name.lower()
+        if "e5-small" in low or "minilm" in low:
+            return 384
+        if "e5-base" in low:
+            return 768
+        if "e5-large" in low:
+            return 1024
+        self._load()
+        if self._dimension is None:
+            sample = self.embed("probe")
+            self._dimension = len(sample)
+        return self._dimension
+
+    def _format_query(self, text: str) -> str:
+        clean = (text or "").strip()
+        if not clean:
+            return ""
+        if self._is_e5 and not clean.lower().startswith("query: "):
+            return f"query: {clean}"
+        return clean
+
+    def _format_passage(self, text: str) -> str:
+        clean = (text or "").strip()
+        if not clean:
+            return ""
+        if self._is_e5 and not clean.lower().startswith("passage: "):
+            return f"passage: {clean}"
+        return clean
+
+    def _encode_batch(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        model = self._load()
+        raw = model.encode(texts, normalize_embeddings=True)
+        out: list[list[float]] = []
+        for row in raw:
+            vec = [float(x) for x in row]
+            # Guarantee unit L2 norm even for fake/mock models in unit tests
+            norm = math.sqrt(sum(v * v for v in vec))
+            if norm > 1e-12 and abs(norm - 1.0) > 1e-4:
+                inv = 1.0 / norm
+                vec = [v * inv for v in vec]
+            out.append(vec)
+        if out and self._dimension is None:
+            self._dimension = len(out[0])
+        return out
+
+    def embed(self, text: str) -> list[float]:
+        return self.embed_passage(text)
+
+    def embed_query(self, text: str) -> list[float]:
+        formatted = self._format_query(text)
+        if not formatted:
+            return [0.0] * self.dimension
+        return self._encode_batch([formatted])[0]
+
+    def embed_passage(self, text: str) -> list[float]:
+        formatted = self._format_passage(text)
+        if not formatted:
+            return [0.0] * self.dimension
+        return self._encode_batch([formatted])[0]
+
+    def embed_passages(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        formatted = [self._format_passage(t) for t in texts]
+        non_empty_indices = [idx for idx, s in enumerate(formatted) if s]
+        vectors: list[list[float]] = [[0.0] * self.dimension for _ in texts]
+        if non_empty_indices:
+            batch_vecs = self._encode_batch([formatted[idx] for idx in non_empty_indices])
+            for idx, vec in zip(non_empty_indices, batch_vecs):
+                vectors[idx] = vec
+        return vectors
+
+    def backend_info(self) -> dict[str, Any]:
+        return {
+            "backend": "sentence-transformers",
+            "model": self.model_name,
+            "dimension": self.dimension,
+            "device": self.device,
+            "e5_prefixed": self._is_e5,
+            "loaded": self._model is not None,
+            "status": "ok",
+        }
+
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     if len(a) != len(b) or not a:
@@ -144,6 +312,10 @@ class VectorStore(ABC):
     ) -> list[tuple[CompiledChunk, float]]:
         ...
 
+    def list_all_chunks(self) -> list[CompiledChunk]:
+        """Return all persisted chunks for cold-restart hydration."""
+        return []
+
     def backend_info(self) -> dict[str, Any]:
         return {"backend": "memory", "status": "ok"}
 
@@ -160,14 +332,16 @@ class InMemoryVectorStore(VectorStore):
         self._vectors: dict[str, list[float]] = {}
 
     def upsert_chunks(self, chunks: list[CompiledChunk]) -> None:
+        if not chunks:
+            return
         doc_keys = {(ch.tenant_id, ch.doc_id) for ch in chunks}
         for tenant_id, doc_id in doc_keys:
             self.delete_document(doc_id, tenant_id=tenant_id)
-        for ch in chunks:
+        contents = [f"{ch.section_path}\n{ch.text}" for ch in chunks]
+        vectors = self.embedder.embed_passages(contents)
+        for ch, vec in zip(chunks, vectors):
             self._chunks[ch.chunk_id] = ch
-            # Embed prose + section context
-            content = f"{ch.section_path}\n{ch.text}"
-            self._vectors[ch.chunk_id] = self.embedder.embed(content)
+            self._vectors[ch.chunk_id] = vec
 
     def delete_document(self, doc_id: str, tenant_id: str | None = None) -> None:
         to_remove = [
@@ -178,6 +352,9 @@ class InMemoryVectorStore(VectorStore):
         for cid in to_remove:
             self._chunks.pop(cid, None)
             self._vectors.pop(cid, None)
+
+    def list_all_chunks(self) -> list[CompiledChunk]:
+        return [self._chunks[cid] for cid in sorted(self._chunks.keys())]
 
     def search(
         self,
@@ -191,14 +368,16 @@ class InMemoryVectorStore(VectorStore):
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or not self._chunks:
             return []
-        q_vec = self.embedder.embed(query)
+        q_vec = self.embedder.embed_query(query)
         scored: list[tuple[CompiledChunk, float]] = []
         for cid, ch in self._chunks.items():
             if tenant_id is not None and ch.tenant_id != tenant_id:
                 continue
             if acl_scopes is not None and ch.acl_scopes:
-                user_scopes = set(acl_scopes)
-                if "*" not in user_scopes and "public" not in ch.acl_scopes and not user_scopes.intersection(ch.acl_scopes):
+                user_scopes = {s.strip() for s in acl_scopes if s and s.strip() and s.strip() != "*"}
+                if not user_scopes:
+                    continue
+                if "public" not in ch.acl_scopes and not user_scopes.intersection(ch.acl_scopes):
                     continue
             if not include_deprecated and predicate is None and ch.lifecycle_status in {"deprecated", "expired"}:
                 continue
@@ -209,6 +388,10 @@ class InMemoryVectorStore(VectorStore):
                 scored.append((ch, sim))
         scored.sort(key=lambda item: (-item[1], item[0].chunk_id))
         return scored[:top_k]
+
+    def list_all_chunks(self) -> list[CompiledChunk]:
+        """Return all persisted chunks for cold-restart hydration."""
+        return []
 
     def backend_info(self) -> dict[str, Any]:
         return {

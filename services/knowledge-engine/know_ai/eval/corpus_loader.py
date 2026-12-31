@@ -9,6 +9,7 @@ from typing import Any
 
 from know_ai.engine import KnowledgeEngine
 from know_ai.models import DocumentEnvelope
+from know_ai.retrieval.vector import Embedder
 
 
 def default_repo_root(module_path: Path | None = None) -> Path:
@@ -62,9 +63,13 @@ def load_corpus_manifest(corpus_dir: Path | None = None) -> tuple[dict[str, Any]
     return manifest, envelopes, ontology_terms
 
 
-def load_corpus_into_engine(corpus_dir: Path | None = None) -> tuple[KnowledgeEngine, dict[str, Any]]:
+def load_corpus_into_engine(
+    corpus_dir: Path | None = None,
+    *,
+    embedder: Embedder | None = None,
+) -> tuple[KnowledgeEngine, dict[str, Any]]:
     manifest, envelopes, ontology_terms = load_corpus_manifest(corpus_dir)
-    engine = KnowledgeEngine(reference_time=manifest.get("reference_time"))
+    engine = KnowledgeEngine(embedder=embedder, reference_time=manifest.get("reference_time"))
     if ontology_terms:
         engine.register_ontology(manifest["tenant_id"], ontology_terms)
     for env in envelopes:

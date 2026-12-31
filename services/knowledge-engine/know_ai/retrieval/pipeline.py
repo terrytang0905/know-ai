@@ -50,15 +50,15 @@ class PipelineConfig:
 
 
 def is_chunk_authorized(chunk: CompiledChunk, tenant_id: str, acl_scopes: list[str]) -> bool:
-    """Enforce strict multi-tenant and ACL scope isolation."""
+    """Enforce strict multi-tenant and ACL scope isolation (no wildcard '*' privilege escalation)."""
     if not tenant_id or chunk.tenant_id != tenant_id:
         return False
     if not chunk.acl_scopes:
         return True
-    if not acl_scopes:
+    user_scopes = {s.strip() for s in (acl_scopes or []) if s and s.strip() and s.strip() != "*"}
+    if not user_scopes:
         return False
-    user_scopes = set(acl_scopes)
-    if "*" in user_scopes or "public" in chunk.acl_scopes:
+    if "public" in chunk.acl_scopes:
         return True
     return bool(user_scopes.intersection(chunk.acl_scopes))
 

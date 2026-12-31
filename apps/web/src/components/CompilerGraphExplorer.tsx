@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { GraphEdge, GraphNode, OverviewResponse } from "../types";
+import type { AuthState, GraphEdge, GraphNode, OverviewResponse } from "../types";
 
 const RELATION_COLORS: Record<string, string> = {
   DEPENDS_ON: "#38bdf8",
@@ -19,8 +19,16 @@ const TYPE_COLORS: Record<string, string> = {
   Entity: "#334155",
 };
 
-export function CompilerGraphExplorer({ refreshKey }: { refreshKey: number }) {
-  const [tenantId, setTenantId] = useState("acme-corp");
+export function CompilerGraphExplorer({
+  auth,
+  refreshKey,
+}: {
+  auth: AuthState;
+  refreshKey: number;
+}) {
+  const isJwtMode = auth.mode === "jwt";
+  const jwtTenant = auth.claims?.tenant_id || "";
+  const [tenantId, setTenantId] = useState(isJwtMode && jwtTenant ? jwtTenant : "acme-corp");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,8 +39,9 @@ export function CompilerGraphExplorer({ refreshKey }: { refreshKey: number }) {
   async function loadOverview(tid?: string) {
     setLoading(true);
     setError(null);
+    const effectiveTenant = isJwtMode && jwtTenant ? jwtTenant : (tid ?? tenantId);
     try {
-      const data = await api.overview((tid ?? tenantId).trim() || undefined);
+      const data = await api.overview(effectiveTenant.trim() || undefined);
       setOverview(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -42,8 +51,12 @@ export function CompilerGraphExplorer({ refreshKey }: { refreshKey: number }) {
   }
 
   useEffect(() => {
-    void loadOverview();
-  }, [refreshKey]);
+    const nextTenant = isJwtMode && jwtTenant ? jwtTenant : tenantId;
+    if (isJwtMode && jwtTenant && jwtTenant !== tenantId) {
+      setTenantId(jwtTenant);
+    }
+    void loadOverview(nextTenant);
+  }, [refreshKey, isJwtMode, jwtTenant, auth.token]);
 
   const filteredEdges: GraphEdge[] = useMemo(() => {
     const edges = overview?.graph.edges ?? [];
@@ -123,6 +136,7 @@ export function CompilerGraphExplorer({ refreshKey }: { refreshKey: number }) {
             <input
               type="text"
               value={tenantId}
+              readOnly={isJwtMode}
               onChange={(e) => setTenantId(e.target.value)}
               placeholder="tenant_id"
               style={{ width: 150 }}
@@ -134,6 +148,14 @@ export function CompilerGraphExplorer({ refreshKey }: { refreshKey: number }) {
         </div>
 
         {error && <div className="alert err">{error}</div>}
+
+        {(overview?.hydrated_docs ?? 0) > 0 && (
+          <div className="badge-row" style={{ marginBottom: 12 }} data-testid="hydration-badges">
+            <span className="badge ok">hydrated_docs: {overview?.hydrated_docs}</span>
+            <span className="badge ok">hydrated_chunks: {overview?.hydrated_chunks}</span>
+            <span className="badge info">hydrated_ontology_terms: {overview?.hydrated_ontology_terms ?? 0}</span>
+          </div>
+        )}
 
         <div className="grid-4" style={{ marginBottom: 12 }}>
           <div className="kpi-card">

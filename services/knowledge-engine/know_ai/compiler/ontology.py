@@ -95,6 +95,26 @@ class GraphStore(ABC):
     ) -> dict[str, Any]:
         return {"nodes": [], "edges": []}
 
+    def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
+        for item in terms:
+            name = str(item["name"]).strip()
+            eid = str(item.get("entity_id") or name).strip()
+            etype = str(item.get("entity_type") or "Entity").strip()
+            aliases = [str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()]
+            self.upsert_entity(
+                EntityNode(
+                    entity_id=eid,
+                    name=name,
+                    entity_type=etype,
+                    aliases=aliases,
+                    tenant_id=tenant_id,
+                )
+            )
+
+    def load_ontology_terms(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        """Load persisted ontology terms/aliases for cold-restart hydration."""
+        return []
+
     def backend_info(self) -> dict[str, Any]:
         return {"backend": "memory", "status": "ok"}
 
@@ -116,6 +136,55 @@ class InMemoryGraphStore(GraphStore):
         self._entity_chunks: dict[tuple[str, str], set[str]] = defaultdict(set)
         # (tenant_id, doc_id) -> set[chunk_id]
         self._doc_chunks: dict[tuple[str, str], set[str]] = defaultdict(set)
+        # (tenant_id, entity_id) -> normalized ontology term dict
+        self._ontology_terms: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
+        for item in terms:
+            name = str(item["name"]).strip()
+            eid = str(item.get("entity_id") or name).strip()
+            etype = str(item.get("entity_type") or "Entity").strip()
+            aliases = sorted({str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()})
+            key = (tenant_id, eid)
+            existing = self._ontology_terms.get(key)
+            if existing:
+                merged_aliases = sorted(set(existing.get("aliases") or []) | set(aliases))
+                existing["name"] = name
+                existing["entity_type"] = etype or existing.get("entity_type") or "Entity"
+                existing["aliases"] = merged_aliases
+            else:
+                self._ontology_terms[key] = {
+                    "tenant_id": tenant_id,
+                    "entity_id": eid,
+                    "name": name,
+                    "entity_type": etype,
+                    "aliases": aliases,
+                }
+            self.upsert_entity(
+                EntityNode(
+                    entity_id=eid,
+                    name=name,
+                    entity_type=etype,
+                    aliases=aliases,
+                    tenant_id=tenant_id,
+                )
+            )
+
+    def load_ontology_terms(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for (t_id, _), term in sorted(self._ontology_terms.items()):
+            if tenant_id is not None and t_id != tenant_id:
+                continue
+            out.append(
+                {
+                    "tenant_id": term["tenant_id"],
+                    "entity_id": term["entity_id"],
+                    "name": term["name"],
+                    "entity_type": term["entity_type"],
+                    "aliases": list(term["aliases"]),
+                }
+            )
+        return out
 
     def upsert_entity(self, node: EntityNode) -> None:
         key = (node.tenant_id, node.entity_id)
@@ -342,6 +411,26 @@ class InMemoryGraphStore(GraphStore):
         edges.sort(key=lambda item: (item["source_id"], item["relation"], item["target_id"]))
         return {"nodes": nodes, "edges": edges[:limit_edges]}
 
+    def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
+        for item in terms:
+            name = str(item["name"]).strip()
+            eid = str(item.get("entity_id") or name).strip()
+            etype = str(item.get("entity_type") or "Entity").strip()
+            aliases = [str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()]
+            self.upsert_entity(
+                EntityNode(
+                    entity_id=eid,
+                    name=name,
+                    entity_type=etype,
+                    aliases=aliases,
+                    tenant_id=tenant_id,
+                )
+            )
+
+    def load_ontology_terms(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        """Load persisted ontology terms/aliases for cold-restart hydration."""
+        return []
+
     def backend_info(self) -> dict[str, Any]:
         st = self.stats()
         return {
@@ -359,20 +448,7 @@ class OntologyGraphBuilder:
         self.store = store
 
     def register_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
-        for item in terms:
-            name = str(item["name"]).strip()
-            eid = str(item.get("entity_id") or name).strip()
-            etype = str(item.get("entity_type") or "Entity").strip()
-            aliases = [str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()]
-            self.store.upsert_entity(
-                EntityNode(
-                    entity_id=eid,
-                    name=name,
-                    entity_type=etype,
-                    aliases=aliases,
-                    tenant_id=tenant_id,
-                )
-            )
+        self.store.upsert_ontology_terms(tenant_id, terms)
 
     def index_document(self, envelope: DocumentEnvelope, chunks: list[CompiledChunk]) -> list[str]:
         """Idempotently extract document-level & chunk-level entities and typed relations."""

@@ -5,6 +5,7 @@
 - **Phase 1 Offline Mode (Default)**: Zero external dependencies (`EVENT_BUS_BACKEND=memory`, `VECTOR_STORE_BACKEND=memory`, `GRAPH_STORE_BACKEND=memory`, `RERANKER_BACKEND=deterministic`) for fast, deterministic CI, unit tests, E2E, and Golden Dataset ablations.
 - **Phase 2A Production Stack (Switchable)**: Real **Apache Kafka (KRaft)** incremental event bus with consumer groups and DLQ, **Milvus Standalone** vector store (`COSINE` index, strict tenant/ACL/lifecycle filters), and **Neo4j Community** graph store (Cypher 1–2 hop traversal & tenant-scoped constraints), orchestrated via `deploy/docker-compose.yml`.
 - **Phase 2B Neural Cross-Encoder & Web Console**: Real neural Cross-Encoder (`RERANKER_BACKEND=cross-encoder`, `CROSS_ENCODER_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2`) evaluated across `B0..B4` on Golden Dataset v1 (`reports/ablation_v2.{json,md}`), plus an interactive 4-view Web Debugging & Evaluation Console (`apps/web`) verified with real headless Google Chrome E2E.
+- **Wave 2A/2B Production Hardening**: Cold-restart auto-hydration across Milvus, Neo4j (`:OntologyTerm` persistence), Python `KnowledgeEngine`, and Go `IndexState`; stdlib HS256 JWT authentication & strict RBAC/ACL hardening (eliminating wildcard `"*"` bypasses); real multilingual semantic embeddings (`EMBEDDER_BACKEND=sentence-transformers`, `EMBEDDING_MODEL=intfloat/multilingual-e5-small`, 384d) benchmarked across `B0..B7` (`reports/ablation_v3.{json,md}`); and OpenAI-compatible Grounded LLM synthesis (`GENERATOR_BACKEND=openai-compatible`, e.g. `LLM_MODEL=deepseek-flash`) protected by an Abstention-first post-generation citation verification guardrail with automatic extractive fallback.
 
 ## Architecture Overview
 
@@ -83,6 +84,9 @@ PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation
 
 # Full B0..B4 with cross-encoder/ms-marco-MiniLM-L-6-v2 -> reports/ablation_v2.{json,md}
 HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation --include-neural
+
+# Full Wave 2B B0..B7 with intfloat/multilingual-e5-small (384d) + neural Cross-Encoder -> reports/ablation_v3.{json,md}
+HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation --include-semantic --include-neural
 ```
 
 ### 4. End-to-End Verification Suites
@@ -132,6 +136,9 @@ Optional overrides (via `deploy/.env` copied from `deploy/.env.example`, or inli
 - `CORS_ALLOWED_ORIGINS=https://knowai.prod.internal` — allow additional non-localhost browser origins.
 - `KNOW_AI_ABSTENTION_THRESHOLD=0.36` — tune the Abstention Gate confidence threshold (`[0.0, 1.0]`).
 - `KNOW_AI_EXTRAS=infra,rerank` + `RERANKER_BACKEND=cross-encoder` — bake neural `sentence-transformers` into `knowledge-engine`.
+- `EMBEDDER_BACKEND=sentence-transformers` + `EMBEDDING_MODEL=intfloat/multilingual-e5-small` — enable 384-dim multilingual semantic embeddings (requires `KNOW_AI_EXTRAS=infra,rerank`).
+- `GENERATOR_BACKEND=openai-compatible` + `LLM_BASE_URL=https://api.deepseek.com/v1` + `LLM_MODEL=deepseek-flash` + `LLM_API_KEY=<secret>` (or `DEEPSEEK_API_KEY`) — enable citation-verified grounded LLM synthesis with automatic extractive fallback.
+- `AUTH_MODE=jwt` / `JWT_SECRET` / `JWT_ISSUER` / `ENABLE_DEV_AUTH_TOKEN=false` / `ENABLE_DEV_SAMPLES=false` — production HS256 JWT authentication and RBAC controls.
 
 To stop or reset the containerized stack:
 ```bash

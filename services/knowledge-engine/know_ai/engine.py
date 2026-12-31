@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import threading
 import time
 from typing import Any
@@ -16,12 +17,21 @@ from know_ai.compiler import (
     OntologyGraphBuilder,
     VersionGovernanceEngine,
 )
-from know_ai.generation import GroundedAnswerBuilder
+from know_ai.generation import (
+    AnswerSynthesizer,
+    DEFAULT_LLM_BASE_URL,
+    DEFAULT_LLM_MODEL,
+    ExtractiveSynthesizer,
+    GroundedAnswerBuilder,
+    OpenAICompatibleSynthesizer,
+)
+from know_ai.generation.synthesizer import parse_llm_timeout_from_env
 from know_ai.models import CompiledChunk, DocumentEnvelope, QueryRequest, QueryResponse
 from know_ai.retrieval import (
     BM25Retriever,
     CrossEncoderReranker,
     DEFAULT_CROSS_ENCODER_MODEL,
+    DEFAULT_EMBEDDING_MODEL,
     DeterministicCrossEncoder,
     DeterministicDenseEmbedder,
     Embedder,
@@ -30,6 +40,7 @@ from know_ai.retrieval import (
     MilvusVectorStore,
     PipelineConfig,
     SentenceTransformersCrossEncoder,
+    SentenceTransformersEmbedder,
     VectorStore,
 )
 
@@ -42,15 +53,39 @@ def _env_first(*names: str, default: str = "") -> str:
     return default
 
 
+def create_embedder_from_env() -> Embedder:
+    """Create the configured Embedder backend ('deterministic' or 'sentence-transformers')."""
+    backend = _env_first("EMBEDDER_BACKEND", "KNOW_AI_EMBEDDER_BACKEND", default="deterministic").lower()
+    if backend == "deterministic":
+        return DeterministicDenseEmbedder()
+    if backend in {"sentence-transformers", "sentence_transformers", "e5", "semantic"}:
+        model_name = _env_first(
+            "EMBEDDING_MODEL",
+            "KNOW_AI_EMBEDDING_MODEL",
+            default=DEFAULT_EMBEDDING_MODEL,
+        )
+        device = _env_first("EMBEDDING_DEVICE", default="cpu")
+        return SentenceTransformersEmbedder(model_name=model_name, device=device)
+    raise ValueError(
+        f"Unsupported EMBEDDER_BACKEND {backend!r} (expected 'deterministic' or 'sentence-transformers')"
+    )
+
+
 def create_vector_store_from_env(embedder: Embedder | None = None) -> VectorStore:
     """Create the configured VectorStore backend ('memory' or 'milvus')."""
-    emb = embedder or DeterministicDenseEmbedder()
+    emb = embedder or create_embedder_from_env()
     backend = _env_first("VECTOR_STORE_BACKEND", "KNOW_AI_VECTOR_STORE_BACKEND", default="memory").lower()
     if backend == "memory":
         return InMemoryVectorStore(emb)
     if backend == "milvus":
         uri = _env_first("MILVUS_URI", "KNOW_AI_MILVUS_URI", default="http://127.0.0.1:19530")
-        collection = _env_first("MILVUS_COLLECTION", "KNOW_AI_MILVUS_COLLECTION", default="knowai_chunks")
+        explicit_col = _env_first("MILVUS_COLLECTION", "KNOW_AI_MILVUS_COLLECTION", default="")
+        if explicit_col:
+            collection = explicit_col
+        elif emb.dimension != 256:
+            collection = f"knowai_chunks_{emb.dimension}d"
+        else:
+            collection = "knowai_chunks"
         token = _env_first("MILVUS_TOKEN", default="")
         metric = _env_first("MILVUS_METRIC_TYPE", default="COSINE")
         return MilvusVectorStore(
@@ -61,6 +96,27 @@ def create_vector_store_from_env(embedder: Embedder | None = None) -> VectorStor
             metric_type=metric,
         )
     raise ValueError(f"Unsupported VECTOR_STORE_BACKEND {backend!r} (expected 'memory' or 'milvus')")
+
+
+def create_synthesizer_from_env() -> AnswerSynthesizer:
+    """Create the configured AnswerSynthesizer backend ('extractive' or 'openai-compatible')."""
+    backend = _env_first("GENERATOR_BACKEND", "KNOW_AI_GENERATOR_BACKEND", default="extractive").lower()
+    if backend == "extractive":
+        return ExtractiveSynthesizer()
+    if backend in {"openai-compatible", "openai_compatible", "llm", "deepseek"}:
+        base_url = _env_first("LLM_BASE_URL", "DEEPSEEK_BASE_URL", default=DEFAULT_LLM_BASE_URL)
+        api_key = _env_first("LLM_API_KEY", "DEEPSEEK_API_KEY", default="")
+        model = _env_first("LLM_MODEL", default=DEFAULT_LLM_MODEL)
+        timeout_sec = parse_llm_timeout_from_env()
+        return OpenAICompatibleSynthesizer(
+            base_url=base_url,
+            api_key=api_key,
+            model=model,
+            timeout_sec=timeout_sec,
+        )
+    raise ValueError(
+        f"Unsupported GENERATOR_BACKEND {backend!r} (expected 'extractive' or 'openai-compatible')"
+    )
 
 
 def create_graph_store_from_env() -> GraphStore:
@@ -127,6 +183,7 @@ class KnowledgeEngine:
         vector_store: VectorStore | None = None,
         graph_store: GraphStore | None = None,
         reranker: CrossEncoderReranker | None = None,
+        synthesizer: AnswerSynthesizer | None = None,
         reference_time: str | None = None,
         default_config: PipelineConfig | None = None,
     ) -> None:
@@ -136,8 +193,11 @@ class KnowledgeEngine:
         self.ontology_builder = OntologyGraphBuilder(self.graph_store)
         self.governance = VersionGovernanceEngine(self.graph_store, reference_time=reference_time)
         self.bm25 = BM25Retriever()
-        self.vector_store: VectorStore = vector_store or InMemoryVectorStore(embedder or DeterministicDenseEmbedder())
+        resolved_embedder = embedder or getattr(vector_store, "embedder", None) or DeterministicDenseEmbedder()
+        self.embedder: Embedder = resolved_embedder
+        self.vector_store: VectorStore = vector_store or InMemoryVectorStore(self.embedder)
         self.reranker = reranker or DeterministicCrossEncoder()
+        self.synthesizer: AnswerSynthesizer = synthesizer or ExtractiveSynthesizer()
         self.default_config = default_config or PipelineConfig()
         self.pipeline = HybridRetrievalPipeline(
             bm25=self.bm25,
@@ -146,7 +206,7 @@ class KnowledgeEngine:
             reranker=self.reranker,
             config=self.default_config,
         )
-        self.generator = GroundedAnswerBuilder()
+        self.generator = GroundedAnswerBuilder(synthesizer=self.synthesizer)
 
         # Registries for idempotent upsert/delete and reconciliation snapshots
         self._docs: dict[str, DocumentEnvelope] = {}
@@ -154,6 +214,9 @@ class KnowledgeEngine:
         self._doc_chunk_ids: dict[str, list[str]] = {}
         self._write_count: int = 0
         self._noop_count: int = 0
+        self._hydrated_docs: int = 0
+        self._hydrated_chunks: int = 0
+        self._hydrated_ontology_terms: int = 0
 
     @classmethod
     def from_env(
@@ -166,18 +229,106 @@ class KnowledgeEngine:
         if default_config is None:
             threshold = parse_abstention_threshold_from_env()
             default_config = PipelineConfig(abstention_threshold=threshold)
-        embedder = DeterministicDenseEmbedder()
+        embedder = create_embedder_from_env()
         vector_store = create_vector_store_from_env(embedder)
         graph_store = create_graph_store_from_env()
         reranker = create_reranker_from_env()
-        return cls(
+        synthesizer = create_synthesizer_from_env()
+        engine = cls(
             embedder=embedder,
             vector_store=vector_store,
             graph_store=graph_store,
             reranker=reranker,
+            synthesizer=synthesizer,
             reference_time=reference_time,
             default_config=default_config,
         )
+        if isinstance(vector_store, MilvusVectorStore) or isinstance(graph_store, Neo4jGraphStore):
+            counts = engine.hydrate_from_stores()
+            print(
+                f"[know_ai] Cold-restart hydration complete: "
+                f"docs={counts['hydrated_docs']} chunks={counts['hydrated_chunks']} "
+                f"ontology_terms={counts['hydrated_ontology_terms']}",
+                file=sys.stderr,
+                flush=True,
+            )
+        return engine
+
+    def hydrate_from_stores(self) -> dict[str, int]:
+        """Rebuild in-memory docs, chunks, BM25, governance, and ontology aliases from persistent stores."""
+        with self._lock:
+            # 1. Hydrate persisted ontology terms/aliases from GraphStore
+            persisted_terms = self.graph_store.load_ontology_terms()
+            terms_by_tenant: dict[str, list[dict[str, Any]]] = {}
+            for term in persisted_terms:
+                tid = str(term.get("tenant_id") or "").strip()
+                if not tid:
+                    continue
+                terms_by_tenant.setdefault(tid, []).append(term)
+            for tid, t_terms in terms_by_tenant.items():
+                self.ontology_builder.register_ontology_terms(tid, t_terms)
+
+            # 2. Hydrate persisted chunks & reconstruct DocumentEnvelopes from VectorStore
+            all_chunks = self.vector_store.list_all_chunks()
+            chunks_by_doc: dict[str, list[CompiledChunk]] = {}
+            for ch in all_chunks:
+                if not ch.doc_id or not ch.chunk_id:
+                    continue
+                chunks_by_doc.setdefault(ch.doc_id, []).append(ch)
+
+            # Reset in-memory registries before replaying hydrated state cleanly
+            self._docs.clear()
+            self._chunks.clear()
+            self._doc_chunk_ids.clear()
+            self.bm25 = BM25Retriever()
+            self.pipeline.bm25 = self.bm25
+            self.governance._docs.clear()
+            self.governance._chunks_by_doc.clear()
+
+            tenants_seen: set[str] = set()
+            for doc_id in sorted(chunks_by_doc.keys()):
+                doc_chunks = sorted(chunks_by_doc[doc_id], key=lambda c: c.chunk_id)
+                first = doc_chunks[0]
+                meta = dict(first.metadata or {})
+                source = first.source or str(meta.get("source") or "persisted")
+                raw_content = "\n\n".join(c.text for c in doc_chunks)
+                envelope = DocumentEnvelope(
+                    doc_id=first.doc_id,
+                    doc_family=first.doc_family,
+                    source=source,
+                    tenant_id=first.tenant_id,
+                    acl_scopes=list(first.acl_scopes),
+                    version=first.version,
+                    effective_at=first.effective_at,
+                    expires_at=first.expires_at,
+                    content_hash=first.content_hash,
+                    raw_content=raw_content,
+                    metadata=meta,
+                )
+                self._docs[doc_id] = envelope
+                self._doc_chunk_ids[doc_id] = [c.chunk_id for c in doc_chunks]
+                for ch in doc_chunks:
+                    self._chunks[ch.chunk_id] = ch
+                self.governance._docs[doc_id] = envelope
+                self.governance._chunks_by_doc[doc_id] = doc_chunks
+                self.bm25.upsert_chunks(doc_chunks)
+                tenants_seen.add(envelope.tenant_id)
+
+            for tid in sorted(tenants_seen):
+                self.governance.recompute_tenant(tid)
+
+            self._hydrated_docs = len(self._docs)
+            self._hydrated_chunks = len(self._chunks)
+            self._hydrated_ontology_terms = len(persisted_terms)
+            return self.hydration_status()
+
+    def hydration_status(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "hydrated_docs": self._hydrated_docs,
+                "hydrated_chunks": self._hydrated_chunks,
+                "hydrated_ontology_terms": self._hydrated_ontology_terms,
+            }
 
     def close(self) -> None:
         with self._lock:
@@ -279,12 +430,25 @@ class KnowledgeEngine:
             }
 
     def delete_document(self, doc_id: str, tenant_id: str | None = None) -> dict[str, Any]:
-        """Idempotently delete a document from all indexes and graph store."""
+        """Idempotently delete a document from all indexes and persistent stores."""
         if not doc_id:
             raise ValueError("doc_id is required")
         with self._lock:
             existing = self._docs.get(doc_id)
             if existing is None:
+                if tenant_id:
+                    had_persisted = False
+                    count_fn = getattr(self.vector_store, "count_chunks", None)
+                    if callable(count_fn):
+                        try:
+                            had_persisted = int(count_fn(tenant_id=tenant_id, doc_id=doc_id)) > 0
+                        except Exception:
+                            had_persisted = False
+                    self.vector_store.delete_doc(tenant_id, doc_id)
+                    self.graph_store.delete_doc(tenant_id, doc_id)
+                    if had_persisted:
+                        self._write_count += 1
+                        return {"status": "deleted", "doc_id": doc_id, "persisted_only": True}
                 self._noop_count += 1
                 return {"status": "not_found", "doc_id": doc_id}
             if tenant_id and existing.tenant_id != tenant_id:
@@ -323,7 +487,7 @@ class KnowledgeEngine:
 
             t0 = time.perf_counter()
             q_entities = self.graph_store.resolve_entities(req.tenant_id, req.query)
-            answer, abstained, reason, confidence, citations, warnings = self.generator.build(
+            gen = self.generator.build_with_metadata(
                 req,
                 retrieved,
                 cfg,
@@ -335,14 +499,17 @@ class KnowledgeEngine:
 
             return QueryResponse(
                 query=req.query,
-                answer=answer,
-                abstained=abstained,
-                abstention_reason=reason,
-                confidence=confidence,
-                citations=citations,
-                conflict_warnings=warnings,
+                answer=gen.answer,
+                abstained=gen.abstained,
+                abstention_reason=gen.abstention_reason,
+                confidence=gen.confidence,
+                citations=gen.citations,
+                conflict_warnings=gen.conflict_warnings,
                 retrieved_chunks=[rc.to_dict() for rc in retrieved],
                 latency_ms=latency,
+                generation_mode=gen.generation_mode,
+                generator_model=gen.generator_model,
+                fallback_reason=gen.fallback_reason,
             )
 
     def list_documents(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
@@ -370,9 +537,11 @@ class KnowledgeEngine:
     def backend_status(self) -> dict[str, Any]:
         with self._lock:
             return {
+                "embedder": self.embedder.backend_info(),
                 "vector_store": self.vector_store.backend_info(),
                 "graph_store": self.graph_store.backend_info(),
                 "reranker": self.reranker.backend_info(),
+                "generator": self.synthesizer.backend_info(),
             }
 
     def stats(self, tenant_id: str | None = None) -> dict[str, Any]:
@@ -388,6 +557,9 @@ class KnowledgeEngine:
                 "chunks": len(chunks),
                 "write_count": self._write_count,
                 "noop_count": self._noop_count,
+                "hydrated_docs": self._hydrated_docs,
+                "hydrated_chunks": self._hydrated_chunks,
+                "hydrated_ontology_terms": self._hydrated_ontology_terms,
                 "lifecycle_counts": self.governance.summarize_statuses(chunks),
                 "graph": self.graph_store.stats(tenant_id=tenant_id),
                 "backends": self.backend_status(),
@@ -403,15 +575,23 @@ class KnowledgeEngine:
                 if tenant_id is None or c.tenant_id == tenant_id
             ]
             graph_preview = self.graph_store.preview_graph(tenant_id=tenant_id)
+            hydration = self.hydration_status()
             return {
                 "service": "knowledge-engine",
                 "tenant_id": tenant_id,
                 "backends": self.backend_status(),
+                "hydrated_docs": hydration["hydrated_docs"],
+                "hydrated_chunks": hydration["hydrated_chunks"],
+                "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
+                "hydration": hydration,
                 "corpus": {
                     "documents": len(docs),
                     "chunks": len(chunks),
                     "write_count": self._write_count,
                     "noop_count": self._noop_count,
+                    "hydrated_docs": hydration["hydrated_docs"],
+                    "hydrated_chunks": hydration["hydrated_chunks"],
+                    "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
                     "document_list": docs,
                 },
                 "lifecycle_counts": self.governance.summarize_statuses(chunks),

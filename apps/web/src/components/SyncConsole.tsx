@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { CorpusSamplesResponse, HealthzResponse, MetricsSnapshot } from "../types";
+import type { AuthState, CorpusSamplesResponse, HealthzResponse, MetricsSnapshot } from "../types";
 
 interface LogEntry {
   ts: string;
@@ -10,9 +10,11 @@ interface LogEntry {
 
 export function SyncConsole({
   health,
+  auth,
   onMutated,
 }: {
   health: HealthzResponse | null;
+  auth: AuthState;
   onMutated?: () => void;
 }) {
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
@@ -22,19 +24,37 @@ export function SyncConsole({
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
+  const isJwtMode = auth.mode === "jwt";
+  const roles = auth.claims?.roles ?? [];
+  const canAdmin = !isJwtMode || roles.includes("admin");
+  const canWrite = !isJwtMode || roles.includes("admin") || roles.includes("sync");
+  const samplesEnabled = health?.dev_samples_enabled !== false;
+
   async function refresh() {
+    setError(null);
     try {
-      const [m, s] = await Promise.all([api.metrics(), api.corpusSamples()]);
+      const m = await api.metrics();
       setMetrics(m);
-      setSamples(s);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+
+    if (canAdmin && samplesEnabled) {
+      try {
+        const s = await api.corpusSamples();
+        setSamples(s);
+      } catch (err) {
+        setSamples(null);
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } else {
+      setSamples(null);
     }
   }
 
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [auth.token, auth.mode, canAdmin, samplesEnabled]);
 
   function appendLog(action: string, result: unknown) {
     setLogs((prev) => [{ ts: new Date().toLocaleTimeString(), action, result }, ...prev.slice(0, 14)]);
@@ -131,9 +151,20 @@ export function SyncConsole({
             Loaded sample corpus:{" "}
             {samples
               ? `${samples.documents.length} docs, ${samples.ontology_terms?.length ?? 0} ontology terms (${tenantId})`
-              : "loading..."}
+              : !canAdmin
+                ? "admin role required"
+                : !samplesEnabled
+                  ? "dev samples disabled"
+                  : "loading..."}
           </span>
         </div>
+
+        {isJwtMode && !canWrite && (
+          <div className="alert warn" data-testid="sync-rbac-notice">
+            Active persona <strong>{auth.persona}</strong> has roles [{roles.join(", ") || "none"}]. Switch to{" "}
+            <strong>admin</strong> in the top bar for ingest, reconcile, ontology, and sample corpus actions.
+          </div>
+        )}
 
         {error && <div className="alert err">{error}</div>}
 

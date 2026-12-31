@@ -8,7 +8,7 @@
 ## 1. What Was Built in Phase 2B
 
 1. **Real Neural Cross-Encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) & `B0..B4` Controlled Ablation**:
-   - Installed `sentence-transformers==6.3.0` and `torch==2.16.0` exclusively into `services/knowledge-engine/.venv` using `uv` (leaving global `~/.local/native-python` untouched).
+   - Installed `sentence-transformers==6.3.0` and `torch==2.16.0` exclusively into `services/knowledge-engine/.venv` using `uv` (leaving system `python3` untouched).
    - Wired `RERANKER_BACKEND=deterministic|cross-encoder` and `CROSS_ENCODER_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2` in `know_ai/retrieval/reranker.py`, `know_ai/engine.py`, and `know_ai/server.py`, surfacing active reranker backend & model metadata in `/healthz`, `/internal/overview`, and Go `/v1/metrics`.
    - Added numerically stable `sigmoid_logit` normalization into `(0, 1)` while preserving the `-0.18` version-governance penalty on deprecated/expired chunks and the principled Abstention Gate.
    - Extended `know_ai/eval/run_ablation.py` with `--include-neural` to evaluate 5 controlled configurations (`B0`..`B4`) on the frozen Golden Dataset v1 (`dev_regression` n=21, `blind_holdout` n=14) with an honest `english` vs `cjk_or_bilingual` breakdown, generating `reports/ablation_v2.json` and `reports/ablation_v2.md`.
@@ -60,7 +60,7 @@ Evaluated on the frozen `corpus_v1` (21 docs, 53 chunks, 52 entities, 26 edges) 
 | --- | --- | --- | --- | --- |
 | 1 | Go `vet` & unit/race tests | **PASSED** | `cd services/gateway-sync && go vet ./... && go test -count=1 -v -race ./...` | `ok internal/gateway (1.611s)`, `ok internal/model (1.406s)`, `ok internal/sync (1.466s)` — 0 vet issues, 0 races (covers toggles, `/v1/eval/ablations`, `/v1/corpus/samples`, localhost CORS, Kafka dedup/DLQ) |
 | 2 | Python `.venv` `pytest` (incl. real neural CE test) | **PASSED** | `cd services/knowledge-engine && HF_ENDPOINT=https://hf-mirror.com .venv/bin/pytest -v` | `24 passed, 1 skipped in 10.56s` (`test_real_neural_cross_encoder_inference PASSED`; live Docker test skipped unless `KNOWAI_LIVE_INFRA=1`) |
-| 3 | Python zero-dep system `unittest` | **PASSED** | `cd services/knowledge-engine && PYTHONPATH=. ~/.local/native-python/bin/python3 -m unittest discover -s tests -v` | `Ran 25 tests in 2.732s — OK (skipped=2)` (confirms 100% zero-dependency Phase 1 compatibility) |
+| 3 | Python zero-dep system `unittest` | **PASSED** | `cd services/knowledge-engine && PYTHONPATH=. python3 -m unittest discover -s tests -v` | `Ran 25 tests in 2.732s — OK (skipped=2)` (confirms 100% zero-dependency Phase 1 compatibility) |
 | 4 | Offline E2E regression | **PASSED** | `./scripts/test_e2e.sh` | `ALL CROSS-SERVICE CHECKS PASSED!` (`total_queries=7, abstained=3, p50=2.18ms, p95=2.72ms, sync_applied=23, dedup_skipped=10, dlq=0`) |
 | 5 | Live Docker Kafka + Milvus + Neo4j E2E | **PASSED** | `./scripts/test_live_infra.sh` | `ALL LIVE KAFKA + MILVUS + NEO4J E2E CHECKS PASSED!` (Milvus `chunks=53`, Neo4j `entities=52, edges=26, chunks=53`, delete propagation 0 chunks/edges, `dlq=0`) |
 | 6 | Neural `B0..B4` Ablation run | **PASSED** | `cd services/knowledge-engine && HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation --include-neural` | Generated `reports/ablation_v2.json` and `reports/ablation_v2.md` (15s after model cached) |

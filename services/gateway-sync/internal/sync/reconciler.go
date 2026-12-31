@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"know-ai/gateway-sync/internal/model"
 )
@@ -15,32 +17,47 @@ type EngineApplier interface {
 	DeleteDocument(ctx context.Context, tenantID, docID string) error
 }
 
-// IndexState tracks the last successfully synced content hash per (tenant_id, doc_id).
+// IndexState tracks the last successfully synced content hash and version per (tenant_id, doc_id).
 type IndexState struct {
-	mu   sync.RWMutex
-	docs map[string]map[string]string // tenant_id -> doc_id -> content_hash
+	mu       sync.RWMutex
+	docs     map[string]map[string]string // tenant_id -> doc_id -> content_hash
+	versions map[string]map[string]string // tenant_id -> doc_id -> version
 }
 
 // NewIndexState creates an empty synced index state tracker.
 func NewIndexState() *IndexState {
 	return &IndexState{
-		docs: make(map[string]map[string]string),
+		docs:     make(map[string]map[string]string),
+		versions: make(map[string]map[string]string),
 	}
 }
 
 func (s *IndexState) Put(tenantID, docID, contentHash string) {
+	s.PutWithVersion(tenantID, docID, contentHash, "")
+}
+
+func (s *IndexState) PutWithVersion(tenantID, docID, contentHash, version string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.docs[tenantID] == nil {
 		s.docs[tenantID] = make(map[string]string)
 	}
 	s.docs[tenantID][docID] = contentHash
+	if version != "" {
+		if s.versions[tenantID] == nil {
+			s.versions[tenantID] = make(map[string]string)
+		}
+		s.versions[tenantID][docID] = version
+	}
 }
 
 func (s *IndexState) Delete(tenantID, docID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if m, ok := s.docs[tenantID]; ok {
+		delete(m, docID)
+	}
+	if m, ok := s.versions[tenantID]; ok {
 		delete(m, docID)
 	}
 }
@@ -54,6 +71,99 @@ func (s *IndexState) Get(tenantID, docID string) (string, bool) {
 	}
 	h, exists := m[docID]
 	return h, exists
+}
+
+// GetVersion returns the last synced version string for (tenantID, docID) if recorded.
+func (s *IndexState) GetVersion(tenantID, docID string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	m, ok := s.versions[tenantID]
+	if !ok {
+		return "", false
+	}
+	v, exists := m[docID]
+	return v, exists
+}
+
+// Seed populates IndexState from persisted Knowledge Engine document summaries.
+func (s *IndexState) Seed(docs []model.IndexedDocumentSummary) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seeded := 0
+	for _, d := range docs {
+		tid := strings.TrimSpace(d.TenantID)
+		did := strings.TrimSpace(d.DocID)
+		hash := strings.TrimSpace(d.ContentHash)
+		if tid == "" || did == "" || hash == "" {
+			continue
+		}
+		if s.docs[tid] == nil {
+			s.docs[tid] = make(map[string]string)
+		}
+		s.docs[tid][did] = hash
+		if v := strings.TrimSpace(d.Version); v != "" {
+			if s.versions[tid] == nil {
+				s.versions[tid] = make(map[string]string)
+			}
+			s.versions[tid][did] = v
+		}
+		seeded++
+	}
+	return seeded
+}
+
+// Count returns total tracked documents across all tenants.
+func (s *IndexState) Count() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	total := 0
+	for _, m := range s.docs {
+		total += len(m)
+	}
+	return total
+}
+
+// HydrateIndexState fetches persisted documents from Knowledge Engine with bounded retry/backoff
+// and seeds IndexState so cold restarts do not treat persisted documents as MISSING.
+func HydrateIndexState(
+	ctx context.Context,
+	state *IndexState,
+	fetch func(ctx context.Context) ([]model.IndexedDocumentSummary, error),
+	maxRetries int,
+	baseBackoff time.Duration,
+) (int, error) {
+	if state == nil || fetch == nil {
+		return 0, nil
+	}
+	if maxRetries <= 0 {
+		maxRetries = 1
+	}
+	if baseBackoff < 0 {
+		baseBackoff = 0
+	}
+	var lastErr error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		docs, err := fetch(ctx)
+		if err == nil {
+			return state.Seed(docs), nil
+		}
+		lastErr = err
+		if attempt >= maxRetries {
+			break
+		}
+		delay := baseBackoff * time.Duration(attempt)
+		if delay > 3*time.Second {
+			delay = 3 * time.Second
+		}
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+	}
+	return 0, lastErr
 }
 
 // Snapshot returns a deep copy of indexed doc_id -> content_hash for a tenant.
@@ -295,7 +405,7 @@ func (r *Reconciler) applyEvent(ctx context.Context, ev model.SyncEvent) error {
 		if err := r.applier.CompileUpsert(ctx, *ev.Envelope); err != nil {
 			return err
 		}
-		r.state.Put(ev.TenantID, ev.DocID, ev.Envelope.ContentHash)
+		r.state.PutWithVersion(ev.TenantID, ev.DocID, ev.Envelope.ContentHash, ev.Envelope.Version)
 		return nil
 	case model.OpDelete:
 		if err := r.applier.DeleteDocument(ctx, ev.TenantID, ev.DocID); err != nil {

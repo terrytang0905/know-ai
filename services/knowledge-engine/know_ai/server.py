@@ -19,7 +19,7 @@ from know_ai.models import DocumentEnvelope, QueryRequest
 def _load_ablation_report() -> dict[str, Any]:
     reports_dir_env = os.environ.get("KNOW_AI_REPORTS_DIR", "").strip()
     reports_dir = Path(reports_dir_env) if reports_dir_env else (default_repo_root() / "reports")
-    for filename in ("ablation_v2.json", "ablation_v1.json"):
+    for filename in ("ablation_v3.json", "ablation_v2.json", "ablation_v1.json"):
         candidate = reports_dir / filename
         if candidate.exists():
             data = json.loads(candidate.read_text(encoding="utf-8"))
@@ -82,12 +82,17 @@ def create_http_server(
 
             try:
                 if path == "/healthz":
+                    hyd = engine.hydration_status()
                     self._send_json(
                         HTTPStatus.OK,
                         {
                             "status": "ok",
                             "service": "knowledge-engine",
                             "backends": engine.backend_status(),
+                            "hydrated_docs": hyd["hydrated_docs"],
+                            "hydrated_chunks": hyd["hydrated_chunks"],
+                            "hydrated_ontology_terms": hyd["hydrated_ontology_terms"],
+                            "hydration": hyd,
                         },
                     )
                 elif path == "/internal/stats":
@@ -153,10 +158,15 @@ def create_fastapi_app(engine: KnowledgeEngine | None = None):
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:
+        hyd = eng.hydration_status()
         return {
             "status": "ok",
             "service": "knowledge-engine",
             "backends": eng.backend_status(),
+            "hydrated_docs": hyd["hydrated_docs"],
+            "hydrated_chunks": hyd["hydrated_chunks"],
+            "hydrated_ontology_terms": hyd["hydrated_ontology_terms"],
+            "hydration": hyd,
         }
 
     @app.get("/internal/stats")

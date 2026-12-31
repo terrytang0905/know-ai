@@ -43,6 +43,11 @@ type EngineOntologyClient interface {
 	RegisterOntology(ctx context.Context, tenantID string, terms []map[string]any) (map[string]any, error)
 }
 
+// EngineDocumentLister is optionally implemented by EngineClient to hydrate IndexState at startup.
+type EngineDocumentLister interface {
+	ListDocuments(ctx context.Context, tenantID string) ([]model.IndexedDocumentSummary, error)
+}
+
 // HTTPEngineClient calls the Python Knowledge Engine over HTTP/JSON with strict timeouts.
 type HTTPEngineClient struct {
 	baseURL string
@@ -84,6 +89,41 @@ func (c *HTTPEngineClient) Ablations(ctx context.Context) (map[string]any, error
 
 func (c *HTTPEngineClient) CorpusSamples(ctx context.Context) (map[string]any, error) {
 	return c.getJSON(ctx, "/internal/corpus/samples")
+}
+
+func (c *HTTPEngineClient) ListDocuments(ctx context.Context, tenantID string) ([]model.IndexedDocumentSummary, error) {
+	path := "/internal/documents"
+	if strings.TrimSpace(tenantID) != "" {
+		path += "?tenant_id=" + url.QueryEscape(strings.TrimSpace(tenantID))
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || osTimeout(err) {
+			return nil, fmt.Errorf("%w: %v", ErrUpstreamTimeout, err)
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("knowledge engine %s returned HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+	var payload struct {
+		Documents []model.IndexedDocumentSummary `json:"documents"`
+	}
+	if len(bytes.TrimSpace(respBytes)) > 0 {
+		if err := json.Unmarshal(respBytes, &payload); err != nil {
+			return nil, fmt.Errorf("decode knowledge engine %s response: %w", path, err)
+		}
+	}
+	return payload.Documents, nil
 }
 
 func (c *HTTPEngineClient) getJSON(ctx context.Context, path string) (map[string]any, error) {
