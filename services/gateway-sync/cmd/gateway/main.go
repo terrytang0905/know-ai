@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"know-ai/gateway-sync/internal/gateway"
+	"know-ai/gateway-sync/internal/model"
 	syncengine "know-ai/gateway-sync/internal/sync"
 )
 
@@ -59,6 +60,11 @@ func main() {
 		timeoutMs = 10000
 	}
 
+	authCfg, err := gateway.LoadAuthConfigFromEnv()
+	if err != nil {
+		log.Fatalf("load auth config: %v", err)
+	}
+
 	engineClient := gateway.NewHTTPEngineClient(engineURL, time.Duration(timeoutMs)*time.Millisecond)
 	bus, backendMode, err := syncengine.NewEventBusFromEnv()
 	if err != nil {
@@ -78,7 +84,24 @@ func main() {
 	}
 
 	state := syncengine.NewIndexState()
-	handler := gateway.NewServer(engineClient, bus, state)
+	hydCtx, hydCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	seeded, hydErr := syncengine.HydrateIndexState(
+		hydCtx,
+		state,
+		func(ctx context.Context) ([]model.IndexedDocumentSummary, error) {
+			return engineClient.ListDocuments(ctx, "")
+		},
+		6,
+		500*time.Millisecond,
+	)
+	hydCancel()
+	if hydErr != nil {
+		log.Printf("startup IndexState hydration warning (will start empty): %v", hydErr)
+	} else {
+		log.Printf("startup IndexState hydration seeded %d persisted documents", seeded)
+	}
+
+	handler := gateway.NewServerWithAuth(engineClient, bus, state, authCfg)
 	handler.SetAllowedOrigins(gateway.ParseAllowedOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")))
 
 	ln, err := net.Listen("tcp", addr)

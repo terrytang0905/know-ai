@@ -1,4 +1,4 @@
-"""Controlled ablation benchmark runner (B0..B3 offline; B0..B4 with neural Cross-Encoder) on Golden Dataset v1."""
+"""Controlled ablation benchmark runner (v1: B0..B3, v2: B0..B4 neural CE, v3: B0..B7 semantic E5 + neural CE)."""
 
 from __future__ import annotations
 
@@ -17,10 +17,11 @@ from know_ai.retrieval.reranker import (
     DeterministicCrossEncoder,
     SentenceTransformersCrossEncoder,
 )
+from know_ai.retrieval.vector import DEFAULT_EMBEDDING_MODEL, SentenceTransformersEmbedder
 
 ABLATION_CONFIGS: dict[str, tuple[str, PipelineConfig]] = {
     "B0_vector_only": (
-        "Dense Vector Only (no BM25, no Graph, no Version Governance, no Reranker, no Abstention Gate)",
+        "Dense Vector Only (deterministic 256d, no BM25, no Graph, no Version Governance, no Reranker, no Abstention Gate)",
         PipelineConfig(
             enable_bm25=False,
             enable_vector=True,
@@ -65,30 +66,57 @@ ABLATION_CONFIGS: dict[str, tuple[str, PipelineConfig]] = {
     ),
 }
 
-NEURAL_ABLATION_CONFIGS: dict[str, tuple[str, PipelineConfig, str]] = {
+# (description, PipelineConfig, embedder_mode, reranker_mode)
+NEURAL_ABLATION_CONFIGS: dict[str, tuple[str, PipelineConfig, str, str]] = {
     "B0_vector_only": (
         ABLATION_CONFIGS["B0_vector_only"][0],
         ABLATION_CONFIGS["B0_vector_only"][1],
+        "deterministic",
         "none",
     ),
     "B1_hybrid_bm25_vector": (
         ABLATION_CONFIGS["B1_hybrid_bm25_vector"][0],
         ABLATION_CONFIGS["B1_hybrid_bm25_vector"][1],
+        "deterministic",
         "none",
     ),
     "B2_hybrid_bm25_vector_graph": (
         ABLATION_CONFIGS["B2_hybrid_bm25_vector_graph"][0],
         ABLATION_CONFIGS["B2_hybrid_bm25_vector_graph"][1],
+        "deterministic",
         "none",
     ),
     "B3_full_veknow_deterministic": (
-        "Full veKnow Pipeline with Deterministic Offline Cross-Feature Reranker + Abstention Gate",
+        "Full veKnow Pipeline with Deterministic 256d Vector + Deterministic Cross-Feature Reranker + Abstention Gate",
         ABLATION_CONFIGS["B3_full_veknow_pipeline"][1],
+        "deterministic",
         "deterministic",
     ),
     "B4_full_veknow_neural_cross_encoder": (
-        "Full veKnow Pipeline with Neural Cross-Encoder (cross-encoder/ms-marco-MiniLM-L-6-v2) + Abstention Gate",
+        "Full veKnow Pipeline with Deterministic 256d Vector + Neural Cross-Encoder (cross-encoder/ms-marco-MiniLM-L-6-v2) + Abstention Gate",
         ABLATION_CONFIGS["B3_full_veknow_pipeline"][1],
+        "deterministic",
+        "cross-encoder",
+    ),
+}
+
+SEMANTIC_ABLATION_CONFIGS: dict[str, tuple[str, PipelineConfig, str, str]] = {
+    "B5_semantic_e5_vector_only": (
+        "Pure Semantic Vector Only (intfloat/multilingual-e5-small 384d, no BM25, no Graph, no Governance, no Reranker, no Abstention Gate)",
+        ABLATION_CONFIGS["B0_vector_only"][1],
+        "semantic",
+        "none",
+    ),
+    "B6_full_veknow_semantic_e5_hybrid": (
+        "Full veKnow Pipeline with Semantic E5 384d + BM25 + Graph + Governance + Deterministic Cross-Feature Reranker + Abstention Gate",
+        ABLATION_CONFIGS["B3_full_veknow_pipeline"][1],
+        "semantic",
+        "deterministic",
+    ),
+    "B7_full_veknow_semantic_e5_neural_ce": (
+        "Full veKnow Pipeline with Semantic E5 384d + BM25 + Graph + Governance + Neural Cross-Encoder (cross-encoder/ms-marco-MiniLM-L-6-v2) + Abstention Gate",
+        ABLATION_CONFIGS["B3_full_veknow_pipeline"][1],
+        "semantic",
         "cross-encoder",
     ),
 }
@@ -131,7 +159,9 @@ def run_ablation(
     dataset_dir: Path | None = None,
     reports_dir: Path | None = None,
     include_neural: bool = False,
+    include_semantic: bool = False,
     cross_encoder_model: str = DEFAULT_CROSS_ENCODER_MODEL,
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL,
 ) -> dict[str, Any]:
     root = default_repo_root()
     c_dir = corpus_dir or (root / "data" / "corpus_v1")
@@ -139,7 +169,10 @@ def run_ablation(
     r_dir = reports_dir or (root / "reports")
     r_dir.mkdir(parents=True, exist_ok=True)
 
-    engine, manifest = load_corpus_into_engine(c_dir)
+    # Enabling --include-semantic runs full v3 (B0..B7, including neural CE unless explicitly disabled)
+    use_neural = include_neural or include_semantic
+
+    det_engine, manifest = load_corpus_into_engine(c_dir)
     splits = {
         "dev_regression": json.loads((d_dir / "dev_regression.json").read_text(encoding="utf-8")),
         "blind_holdout": json.loads((d_dir / "blind_holdout.json").read_text(encoding="utf-8")),
@@ -147,52 +180,81 @@ def run_ablation(
 
     det_reranker = DeterministicCrossEncoder()
     neural_reranker: SentenceTransformersCrossEncoder | None = None
-    if include_neural:
+    if use_neural:
         neural_reranker = SentenceTransformersCrossEncoder(model_name=cross_encoder_model)
         # Warm up model outside timed evaluation loops so P50/P95 measure true inference latency
         neural_reranker.warmup()
 
+    sem_engine = None
+    sem_embedder: SentenceTransformersEmbedder | None = None
+    if include_semantic:
+        sem_embedder = SentenceTransformersEmbedder(model_name=embedding_model)
+        sem_embedder.warmup()
+        sem_engine, _ = load_corpus_into_engine(c_dir, embedder=sem_embedder)
+        # Warm up query path once outside timed evaluation loops
+        sem_embedder.embed_query("warmup query")
+
+    version = "v3" if include_semantic else ("v2" if use_neural else "v1")
+
     results: dict[str, Any] = {
-        "ablation_version": "v2" if include_neural else "v1",
+        "ablation_version": version,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "corpus_version": manifest.get("corpus_version"),
-        "corpus_stats": engine.stats(),
+        "corpus_stats": det_engine.stats(),
         "dataset_version": splits["dev_regression"].get("dataset_version"),
-        "cross_encoder_model": cross_encoder_model if include_neural else None,
+        "cross_encoder_model": cross_encoder_model if use_neural else None,
+        "embedding_model": embedding_model if include_semantic else None,
+        "embedding_dimension": sem_embedder.dimension if sem_embedder is not None else 256,
         "splits": {},
     }
+
+    if include_semantic:
+        config_plan = {**NEURAL_ABLATION_CONFIGS, **SEMANTIC_ABLATION_CONFIGS}
+    elif use_neural:
+        config_plan = dict(NEURAL_ABLATION_CONFIGS)
+    else:
+        config_plan = {}
 
     for split_name, dataset in splits.items():
         split_out: dict[str, Any] = {}
         query_text_by_id = {str(q["id"]): str(q.get("query", "")) for q in (dataset.get("queries") or [])}
-        if include_neural:
-            for cfg_name, (desc, cfg, reranker_mode) in NEURAL_ABLATION_CONFIGS.items():
+        if config_plan:
+            for cfg_name, (desc, cfg, emb_mode, reranker_mode) in config_plan.items():
+                target_engine = sem_engine if emb_mode == "semantic" else det_engine
+                assert target_engine is not None
                 if reranker_mode == "cross-encoder":
                     assert neural_reranker is not None
-                    engine.reranker = neural_reranker
-                    engine.pipeline.reranker = neural_reranker
-                    desc_actual = desc.replace(DEFAULT_CROSS_ENCODER_MODEL, cross_encoder_model)
+                    target_engine.reranker = neural_reranker
+                    target_engine.pipeline.reranker = neural_reranker
                 else:
-                    engine.reranker = det_reranker
-                    engine.pipeline.reranker = det_reranker
-                    desc_actual = desc
-                eval_res = evaluate_split(engine, dataset, cfg)
+                    target_engine.reranker = det_reranker
+                    target_engine.pipeline.reranker = det_reranker
+
+                desc_actual = (
+                    desc.replace(DEFAULT_CROSS_ENCODER_MODEL, cross_encoder_model)
+                    .replace(DEFAULT_EMBEDDING_MODEL, embedding_model)
+                )
+                eval_res = evaluate_split(target_engine, dataset, cfg)
                 eval_res["description"] = desc_actual
+                eval_res["embedder_backend"] = "sentence-transformers" if emb_mode == "semantic" else "deterministic"
                 eval_res["reranker_backend"] = reranker_mode
                 eval_res["language_breakdown"] = _summarize_language_breakdown(
                     eval_res["per_query"], query_text_by_id
                 )
                 split_out[cfg_name] = eval_res
         else:
-            engine.reranker = det_reranker
-            engine.pipeline.reranker = det_reranker
+            det_engine.reranker = det_reranker
+            det_engine.pipeline.reranker = det_reranker
             for cfg_name, (desc, cfg) in ABLATION_CONFIGS.items():
-                eval_res = evaluate_split(engine, dataset, cfg)
+                eval_res = evaluate_split(det_engine, dataset, cfg)
                 eval_res["description"] = desc
                 split_out[cfg_name] = eval_res
         results["splits"][split_name] = split_out
 
-    if include_neural:
+    if include_semantic:
+        json_path = r_dir / "ablation_v3.json"
+        md_path = r_dir / "ablation_v3.md"
+    elif use_neural:
         json_path = r_dir / "ablation_v2.json"
         md_path = r_dir / "ablation_v2.md"
     else:
@@ -205,12 +267,16 @@ def run_ablation(
 
 
 def render_markdown_report(results: dict[str, Any]) -> str:
-    is_v2 = results.get("ablation_version") == "v2"
-    title = (
-        "# Know AI Phase 2B — Golden Dataset Ablation Report (v2: B0..B4 with Neural Cross-Encoder)"
-        if is_v2
-        else "# Know AI Phase 1 — Golden Dataset Ablation Report (v1)"
-    )
+    ver = results.get("ablation_version", "v1")
+    is_v3 = ver == "v3"
+    is_v2 = ver == "v2"
+    if is_v3:
+        title = "# Know AI Wave 2B — Golden Dataset Ablation Report (v3: B0..B7 with Multilingual E5 + Neural Cross-Encoder)"
+    elif is_v2:
+        title = "# Know AI Phase 2B — Golden Dataset Ablation Report (v2: B0..B4 with Neural Cross-Encoder)"
+    else:
+        title = "# Know AI Phase 1 — Golden Dataset Ablation Report (v1)"
+
     lines: list[str] = [
         title,
         "",
@@ -219,8 +285,14 @@ def render_markdown_report(results: dict[str, Any]) -> str:
         f"- **Golden Dataset Version**: `{results['dataset_version']}` (strictly separated `dev_regression` and `blind_holdout`)",
         f"- **Lifecycle Governance**: `{results['corpus_stats']['lifecycle_counts']}`",
     ]
-    if is_v2:
-        lines.append(f"- **Neural Cross-Encoder (`B4`)**: `{results.get('cross_encoder_model')}` (sigmoid-normalized logits, CPU inference, warmed up before timing)")
+    if is_v2 or is_v3:
+        lines.append(
+            f"- **Neural Cross-Encoder (`B4`, `B7`)**: `{results.get('cross_encoder_model')}` (sigmoid-normalized logits, CPU inference, warmed up before timing)"
+        )
+    if is_v3:
+        lines.append(
+            f"- **Semantic Bilingual Embedder (`B5..B7`)**: `{results.get('embedding_model')}` (`{results.get('embedding_dimension', 384)}`-dim, E5 `query:`/`passage:` prefixes, L2-normalized, CPU inference, warmed up before timing)"
+        )
     lines.append("")
 
     for split_name in ("dev_regression", "blind_holdout"):
@@ -245,23 +317,42 @@ def render_markdown_report(results: dict[str, Any]) -> str:
             )
         lines.append("")
 
-        if is_v2 and "B3_full_veknow_deterministic" in split_data and "B4_full_veknow_neural_cross_encoder" in split_data:
-            b3_lang = split_data["B3_full_veknow_deterministic"].get("language_breakdown", {})
-            b4_lang = split_data["B4_full_veknow_neural_cross_encoder"].get("language_breakdown", {})
+        lang_cfgs: list[tuple[str, str]] = []
+        if is_v3:
+            lang_cfgs = [
+                ("B0_vector_only", "B0_det_vec"),
+                ("B3_full_veknow_deterministic", "B3_det_full"),
+                ("B4_full_veknow_neural_cross_encoder", "B4_det_ce"),
+                ("B5_semantic_e5_vector_only", "B5_e5_vec"),
+                ("B6_full_veknow_semantic_e5_hybrid", "B6_e5_hybrid"),
+                ("B7_full_veknow_semantic_e5_neural_ce", "B7_e5_ce"),
+            ]
+        elif is_v2:
+            lang_cfgs = [
+                ("B3_full_veknow_deterministic", "B3_deterministic"),
+                ("B4_full_veknow_neural_cross_encoder", "B4_neural_ce"),
+            ]
+
+        present_lang_cfgs = [(k, lbl) for k, lbl in lang_cfgs if k in split_data]
+        if present_lang_cfgs:
+            all_langs: set[str] = set()
+            for k, _ in present_lang_cfgs:
+                all_langs.update((split_data[k].get("language_breakdown") or {}).keys())
             lines.extend(
                 [
-                    f"### Language Breakdown (`{split_name}`: B3 Deterministic vs B4 Neural Cross-Encoder)",
+                    f"### Language Breakdown (`{split_name}`)",
                     "",
                     "| Language Slice | Config | Total | Answerable | Recall@3 | MRR@5 | Citation Support | Abstention Acc | Hallucination |",
                     "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
                 ]
             )
-            for lang in sorted(set(b3_lang) | set(b4_lang)):
-                for label, bucket in (("B3_deterministic", b3_lang.get(lang)), ("B4_neural_ce", b4_lang.get(lang))):
+            def _fmt(v: float | None) -> str:
+                return "n/a" if v is None else f"{v:.4f}"
+            for lang in sorted(all_langs):
+                for cfg_key, label in present_lang_cfgs:
+                    bucket = (split_data[cfg_key].get("language_breakdown") or {}).get(lang)
                     if not bucket:
                         continue
-                    def _fmt(v: float | None) -> str:
-                        return "n/a" if v is None else f"{v:.4f}"
                     lines.append(
                         f"| `{lang}` | `{label}` | {bucket['total']} | {bucket['answerable']} | "
                         f"{_fmt(bucket['recall_at_3'])} | {_fmt(bucket['mrr_at_5'])} | "
@@ -292,7 +383,9 @@ def main() -> None:
     parser.add_argument("--dataset-dir", type=Path, default=None)
     parser.add_argument("--reports-dir", type=Path, default=None)
     parser.add_argument("--include-neural", action="store_true", help="Include B4 neural Cross-Encoder and write ablation_v2.{json,md}")
+    parser.add_argument("--include-semantic", action="store_true", help="Include B5..B7 semantic E5 + neural CE and write ablation_v3.{json,md}")
     parser.add_argument("--cross-encoder-model", default=DEFAULT_CROSS_ENCODER_MODEL)
+    parser.add_argument("--embedding-model", default=DEFAULT_EMBEDDING_MODEL)
     args = parser.parse_args()
 
     results = run_ablation(
@@ -300,7 +393,9 @@ def main() -> None:
         dataset_dir=args.dataset_dir,
         reports_dir=args.reports_dir,
         include_neural=args.include_neural,
+        include_semantic=args.include_semantic,
         cross_encoder_model=args.cross_encoder_model,
+        embedding_model=args.embedding_model,
     )
     print(render_markdown_report(results))
 

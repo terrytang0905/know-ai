@@ -12,9 +12,11 @@ from know_ai.retrieval.reranker import (
     sigmoid_logit,
 )
 from know_ai.retrieval.vector import (
+    DEFAULT_EMBEDDING_MODEL,
     DeterministicDenseEmbedder,
     Embedder,
     InMemoryVectorStore,
+    SentenceTransformersEmbedder,
     VectorStore,
 )
 
@@ -22,6 +24,7 @@ __all__ = [
     "BM25Retriever",
     "CrossEncoderReranker",
     "DEFAULT_CROSS_ENCODER_MODEL",
+    "DEFAULT_EMBEDDING_MODEL",
     "DeterministicCrossEncoder",
     "DeterministicDenseEmbedder",
     "Embedder",
@@ -31,6 +34,7 @@ __all__ = [
     "MilvusVectorStore",
     "PipelineConfig",
     "SentenceTransformersCrossEncoder",
+    "SentenceTransformersEmbedder",
     "VectorStore",
     "sigmoid_logit",
 ]

@@ -100,6 +100,7 @@ class MarkdownStructureParser:
                     section_path=section_path,
                     chunk_type=chunk_type,
                     text=text,
+                    source=envelope.source,
                     metadata=dict(envelope.metadata),
                 )
             )

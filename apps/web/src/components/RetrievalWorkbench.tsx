@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { QueryResponse } from "../types";
+import type { AuthState, QueryResponse } from "../types";
 
 interface PresetQuery {
   id: string;
@@ -58,9 +58,22 @@ const STAGE_COLORS: Array<{ key: keyof QueryResponse["latency_ms"]; label: strin
   { key: "generation_ms", label: "Gen", color: "#22c55e" },
 ];
 
-export function RetrievalWorkbench({ onQueryComplete }: { onQueryComplete?: () => void }) {
-  const [tenantId, setTenantId] = useState("acme-corp");
-  const [aclScopesText, setAclScopesText] = useState("engineering, support");
+export function RetrievalWorkbench({
+  auth,
+  onQueryComplete,
+}: {
+  auth: AuthState;
+  onQueryComplete?: () => void;
+}) {
+  const isJwtMode = auth.mode === "jwt";
+  const jwtTenant = auth.claims?.tenant_id || "";
+  const jwtScopes = auth.claims?.acl_scopes || [];
+  const jwtRoles = auth.claims?.roles || [];
+
+  const [tenantId, setTenantId] = useState(isJwtMode && jwtTenant ? jwtTenant : "acme-corp");
+  const [aclScopesText, setAclScopesText] = useState(
+    isJwtMode && jwtScopes.length > 0 ? jwtScopes.join(", ") : "engineering, support",
+  );
   const [queryText, setQueryText] = useState(PRESETS[0].query);
   const [enableBm25, setEnableBm25] = useState(true);
   const [enableVector, setEnableVector] = useState(true);
@@ -72,17 +85,28 @@ export function RetrievalWorkbench({ onQueryComplete }: { onQueryComplete?: () =
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<QueryResponse | null>(null);
 
+  useEffect(() => {
+    if (isJwtMode && auth.claims) {
+      if (auth.claims.tenant_id) {
+        setTenantId(auth.claims.tenant_id);
+      }
+      if (auth.claims.acl_scopes) {
+        setAclScopesText(auth.claims.acl_scopes.join(", "));
+      }
+    }
+  }, [isJwtMode, auth.token, auth.claims]);
+
   async function runQuery(overrides?: Partial<{ query: string; tenant_id: string; acl_scopes: string; include_deprecated: boolean }>) {
     const q = (overrides?.query ?? queryText).trim();
-    const t = (overrides?.tenant_id ?? tenantId).trim();
-    const scopesRaw = overrides?.acl_scopes ?? aclScopesText;
+    const t = (isJwtMode && jwtTenant ? jwtTenant : (overrides?.tenant_id ?? tenantId)).trim();
+    const scopesRaw = isJwtMode ? jwtScopes.join(", ") : (overrides?.acl_scopes ?? aclScopesText);
     const scopes = scopesRaw
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
     const incDep = overrides?.include_deprecated ?? includeDeprecated;
 
-    if (!q || !t || scopes.length === 0) {
+    if (!q || !t || (!isJwtMode && scopes.length === 0)) {
       setError("Please provide query, tenant_id, and at least one ACL scope.");
       return;
     }
@@ -114,14 +138,16 @@ export function RetrievalWorkbench({ onQueryComplete }: { onQueryComplete?: () =
   }
 
   function applyPreset(preset: PresetQuery) {
-    setTenantId(preset.tenant_id);
-    setAclScopesText(preset.acl_scopes);
+    if (!isJwtMode) {
+      setTenantId(preset.tenant_id);
+      setAclScopesText(preset.acl_scopes);
+    }
     setQueryText(preset.query);
     setIncludeDeprecated(Boolean(preset.include_deprecated));
     void runQuery({
       query: preset.query,
-      tenant_id: preset.tenant_id,
-      acl_scopes: preset.acl_scopes,
+      tenant_id: isJwtMode && jwtTenant ? jwtTenant : preset.tenant_id,
+      acl_scopes: isJwtMode ? jwtScopes.join(", ") : preset.acl_scopes,
       include_deprecated: Boolean(preset.include_deprecated),
     });
   }
@@ -151,22 +177,36 @@ export function RetrievalWorkbench({ onQueryComplete }: { onQueryComplete?: () =
           </div>
         </div>
 
+        {isJwtMode && (
+          <div className="alert ok" data-testid="workbench-jwt-claims">
+            <strong>Verified JWT Identity ({auth.persona}):</strong>{" "}
+            <span className="mono">tenant_id={jwtTenant || "none"}</span> ·{" "}
+            <span className="mono">acl_scopes=[{jwtScopes.join(", ")}]</span> ·{" "}
+            <span className="mono">roles=[{jwtRoles.join(", ")}]</span>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              In JWT mode, tenant_id and acl_scopes are enforced server-side from the signed token. Switch personas in the top bar to test RBAC &amp; ACL boundaries.
+            </div>
+          </div>
+        )}
+
         <div className="form-grid">
           <label className="field">
-            Tenant ID
+            Tenant ID {isJwtMode ? "(from signed JWT)" : ""}
             <input
               type="text"
               data-testid="input-tenant-id"
               value={tenantId}
+              readOnly={isJwtMode}
               onChange={(e) => setTenantId(e.target.value)}
             />
           </label>
           <label className="field">
-            ACL Scopes (comma-separated)
+            ACL Scopes {isJwtMode ? "(from signed JWT)" : "(comma-separated)"}
             <input
               type="text"
               data-testid="input-acl-scopes"
               value={aclScopesText}
+              readOnly={isJwtMode}
               onChange={(e) => setAclScopesText(e.target.value)}
             />
           </label>
@@ -243,9 +283,31 @@ export function RetrievalWorkbench({ onQueryComplete }: { onQueryComplete?: () =
                   </span>
                 )}
                 <span className="badge info">confidence: {result.confidence.toFixed(3)}</span>
+                {result.generation_mode && (
+                  <span
+                    className={`badge ${
+                      result.generation_mode === "llm_grounded"
+                        ? "ok"
+                        : result.generation_mode === "extractive_fallback"
+                          ? "warn"
+                          : "purple"
+                    }`}
+                    data-testid="generation-mode-badge"
+                    title={result.fallback_reason ? `Fallback reason: ${result.fallback_reason}` : undefined}
+                  >
+                    gen: {result.generation_mode}
+                    {result.generator_model ? ` (${result.generator_model})` : ""}
+                  </span>
+                )}
                 <span className="badge">gateway: {(result.latency_ms.gateway_ms ?? result.latency_ms.total_ms).toFixed(2)} ms</span>
               </div>
             </div>
+
+            {result.generation_mode === "extractive_fallback" && result.fallback_reason && (
+              <div className="alert warn" data-testid="fallback-warning-banner">
+                <strong>Citation Guardrail Fallback:</strong> Returned verified extractive answer ({result.fallback_reason}).
+              </div>
+            )}
 
             {result.conflict_warnings.length > 0 && (
               <div className="alert warn" data-testid="conflict-warning-banner">

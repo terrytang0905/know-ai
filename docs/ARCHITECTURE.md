@@ -64,7 +64,10 @@ Upstream Sources (Confluence / Git / Policy Portal / Runbooks)
 | Go EventBus | `EVENT_BUS_BACKEND` | `memory` | `kafka` | `KAFKA_BROKERS`, `KAFKA_TOPIC_SYNC` (`knowai.docs.sync`), `KAFKA_TOPIC_DLQ` (`knowai.docs.dlq`), `KAFKA_CONSUMER_GROUP` (`knowai-gateway-sync`) |
 | Python VectorStore | `VECTOR_STORE_BACKEND` | `memory` | `milvus` | `MILVUS_URI` (`http://127.0.0.1:19530`), `MILVUS_COLLECTION` (`knowai_chunks`), `MILVUS_METRIC_TYPE` (`COSINE`) |
 | Python GraphStore | `GRAPH_STORE_BACKEND` | `memory` | `neo4j` | `NEO4J_URI` (`bolt://127.0.0.1:7687`), `NEO4J_USER` (`neo4j`), `NEO4J_PASSWORD` |
+| Python Embedder | `EMBEDDER_BACKEND` | `deterministic` (256d) | `sentence-transformers` (384d) | `EMBEDDING_MODEL` (`intfloat/multilingual-e5-small`), `EMBEDDING_DEVICE` (`cpu`) |
 | Python Reranker | `RERANKER_BACKEND` | `deterministic` | `cross-encoder` | `CROSS_ENCODER_MODEL` (`cross-encoder/ms-marco-MiniLM-L-6-v2`), `CROSS_ENCODER_DEVICE` (`cpu`) |
+| Python Generator | `GENERATOR_BACKEND` | `extractive` | `openai-compatible` | `LLM_BASE_URL` (`https://api.deepseek.com/v1`), `LLM_MODEL` (`deepseek-flash`), `LLM_API_KEY` / `DEEPSEEK_API_KEY`, `LLM_TIMEOUT_SEC` (`15.0`) |
+| Go Gateway Auth | `AUTH_MODE` | `dev-header` | `jwt` | `JWT_SECRET`, `JWT_ISSUER` (`know-ai`), `ENABLE_DEV_AUTH_TOKEN` (`false` in prod), `ENABLE_DEV_SAMPLES` (`false` in prod) |
 
 See `deploy/.env.example` for local placeholder templates and `deploy/docker-compose.yml` for bounded-memory arm64-compatible Docker Compose definitions (`kafka`, `kafka-init`, `etcd`, `minio`, `milvus`, `neo4j`, plus `--profile app` for containerized services).
 
@@ -140,10 +143,11 @@ Shared identically between Go (`internal/model/types.go`) and Python (`know_ai/m
 
 ## 7. Known Limitations, Risks & Rollback Plan
 
-### Known Limitations (Phase 2A Scope)
-- **Process-Local BM25 & In-Memory Chunk Cache**: `KnowledgeEngine` still maintains BM25 inverted index, document governance metadata, and chunk lookup table in memory alongside persistent Milvus + Neo4j; full cold-restart hydration from Milvus/Neo4j is deferred to Phase 2B/3.
-- **Deterministic Offline Embedder & Reranker**: `DeterministicDenseEmbedder` and `DeterministicCrossEncoder` remain the active defaults for zero-cost reproducibility; neural embeddings and `SentenceTransformersCrossEncoder` remain opt-in (`pip install -e ".[rerank]"`).
-- **Single-Node Local Infrastructure**: `deploy/docker-compose.yml` configures single-broker KRaft Kafka, single-node Milvus Standalone, and single-node Neo4j Community with bounded memory limits for local macOS arm64 development (not HA multi-node production).
+### Wave 2A/2B Hardening Updates
+- **Cold-Restart Auto-Hydration**: On startup with persistent `milvus` / `neo4j` backends, `KnowledgeEngine.hydrate_from_stores()` reloads chunks, document metadata, BM25 inverted index, version governance, and persisted Neo4j `:OntologyTerm` aliases automatically, while Go `gateway-sync` hydrates `IndexState` from `GET /internal/documents` with bounded retry/backoff.
+- **JWT Auth & Strict ACL Isolation**: Wildcard `"*"` ACL bypasses are completely eliminated across Python and Go; in `AUTH_MODE=jwt`, all `/v1/*` endpoints validate HS256 Bearer tokens, bind `tenant_id` and `acl_scopes` strictly to verified JWT claims, and enforce `admin`/`sync` RBAC on mutations.
+- **Semantic Embeddings & Grounded LLM Synthesis**: Optional `intfloat/multilingual-e5-small` (384d, E5 `query:`/`passage:` prefixes, Milvus dimension safety checks) and `OpenAICompatibleSynthesizer` (Abstention Gate runs first; post-generation citation verifier rejects missing or fabricated doc citations and automatically falls back to deterministic extractive output without exposing API keys).
+- **Single-Node Local Infrastructure**: `deploy/docker-compose.yml` configures single-broker KRaft Kafka, single-node Milvus Standalone, and single-node Neo4j Community with bounded memory limits for local development (not HA multi-node production).
 
 ### Rollback Plan
 - **Instant Runtime Rollback to Phase 1 Offline Mode**: Unset backend env vars (or set `EVENT_BUS_BACKEND=memory`, `VECTOR_STORE_BACKEND=memory`, `GRAPH_STORE_BACKEND=memory`). All Phase 1 tests and `./scripts/test_e2e.sh` run with zero external containers.

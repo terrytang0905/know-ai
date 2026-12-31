@@ -47,11 +47,11 @@ def build_milvus_filter(
         clauses.append('lifecycle_status in ["active", "conflicted"]')
 
     if acl_scopes is not None:
-        cleaned = [s.strip() for s in acl_scopes if s and s.strip()]
-        if "*" not in cleaned:
-            allowed = sorted(set(cleaned) | {"public", _PUBLIC_FALLBACK_SCOPE}) if cleaned else [_PUBLIC_FALLBACK_SCOPE]
-            arr_items = ", ".join(f'"{_escape_milvus_str(s)}"' for s in allowed)
-            clauses.append(f"array_contains_any(acl_scopes, [{arr_items}])")
+        # Strict ACL enforcement: wildcard "*" is never accepted as a privilege bypass.
+        cleaned = [s.strip() for s in acl_scopes if s and s.strip() and s.strip() != "*"]
+        allowed = sorted(set(cleaned) | {"public", _PUBLIC_FALLBACK_SCOPE}) if cleaned else [_PUBLIC_FALLBACK_SCOPE]
+        arr_items = ", ".join(f'"{_escape_milvus_str(s)}"' for s in allowed)
+        clauses.append(f"array_contains_any(acl_scopes, [{arr_items}])")
 
     return " and ".join(clauses)
 
@@ -176,6 +176,7 @@ class MilvusVectorStore(VectorStore):
 
     def _ensure_collection(self) -> None:
         if self._client.has_collection(self.collection_name):
+            self._verify_existing_collection_dimension()
             self._client.load_collection(self.collection_name)
             return
 
@@ -220,10 +221,43 @@ class MilvusVectorStore(VectorStore):
         )
         self._client.load_collection(self.collection_name)
 
-    def _chunk_to_record(self, ch: CompiledChunk) -> dict[str, Any]:
-        content = f"{ch.section_path}\n{ch.text}"
-        vec = self.embedder.embed(content)
+    def _verify_existing_collection_dimension(self) -> None:
+        describe_fn = getattr(self._client, "describe_collection", None)
+        if not callable(describe_fn):
+            return
+        try:
+            desc = describe_fn(self.collection_name)
+        except Exception:
+            return
+        if not isinstance(desc, dict):
+            return
+        for field in desc.get("fields") or []:
+            if not isinstance(field, dict):
+                continue
+            if field.get("name") == "vector" or field.get("field_name") == "vector":
+                params = field.get("params") or {}
+                raw_dim = params.get("dim", field.get("dim"))
+                if raw_dim is not None:
+                    existing_dim = int(raw_dim)
+                    expected_dim = int(self.embedder.dimension)
+                    if existing_dim != expected_dim:
+                        emb_model = self.embedder.backend_info().get("model", "embedder")
+                        raise ValueError(
+                            f"Milvus collection {self.collection_name!r} has vector dim={existing_dim}, "
+                            f"but active embedder ({emb_model}) produces dim={expected_dim}. "
+                            f"Use a dimension-specific MILVUS_COLLECTION (e.g. '{self.collection_name}_{expected_dim}d') "
+                            f"or recreate the collection."
+                        )
+                return
+
+    def _chunk_to_record(self, ch: CompiledChunk, vector: list[float] | None = None) -> dict[str, Any]:
+        if vector is None:
+            content = f"{ch.section_path}\n{ch.text}"
+            vec = self.embedder.embed_passage(content)
+        else:
+            vec = vector
         stored_scopes = list(ch.acl_scopes) if ch.acl_scopes else [_PUBLIC_FALLBACK_SCOPE]
+        raw_meta = dict(ch.metadata or {})
         meta_envelope = {
             "chunk_type": ch.chunk_type,
             "effective_at": ch.effective_at,
@@ -232,7 +266,10 @@ class MilvusVectorStore(VectorStore):
             "entities": list(ch.entities),
             "conflict_doc_ids": list(ch.conflict_doc_ids),
             "raw_acl_scopes": list(ch.acl_scopes),
-            "metadata": dict(ch.metadata),
+            "source": ch.source or str(raw_meta.get("source") or ""),
+            "title": str(raw_meta.get("title") or ch.section_path or ch.doc_id),
+            "updated_at": str(raw_meta.get("updated_at") or ch.effective_at or ""),
+            "metadata": raw_meta,
         }
         return {
             "chunk_id": ch.chunk_id,
@@ -266,6 +303,12 @@ class MilvusVectorStore(VectorStore):
         if acl_scopes is None:
             acl_scopes = [s for s in stored_scopes if s != _PUBLIC_FALLBACK_SCOPE]
 
+        chunk_meta = dict(meta_envelope.get("metadata") or {})
+        if meta_envelope.get("title") and "title" not in chunk_meta:
+            chunk_meta["title"] = str(meta_envelope["title"])
+        if meta_envelope.get("updated_at") and "updated_at" not in chunk_meta:
+            chunk_meta["updated_at"] = str(meta_envelope["updated_at"])
+
         return CompiledChunk(
             chunk_id=str(entity.get("chunk_id", "")),
             doc_id=str(entity.get("doc_id", "")),
@@ -279,10 +322,11 @@ class MilvusVectorStore(VectorStore):
             section_path=str(entity.get("section_path", "")),
             chunk_type=str(meta_envelope.get("chunk_type", "text")),
             text=str(entity.get("text", "")),
+            source=str(meta_envelope.get("source") or chunk_meta.get("source") or ""),
             entities=list(meta_envelope.get("entities") or []),
             lifecycle_status=str(entity.get("lifecycle_status", "active")),
             conflict_doc_ids=list(meta_envelope.get("conflict_doc_ids") or []),
-            metadata=dict(meta_envelope.get("metadata") or {}),
+            metadata=chunk_meta,
         )
 
     def upsert_chunks(self, chunks: list[CompiledChunk]) -> None:
@@ -294,7 +338,9 @@ class MilvusVectorStore(VectorStore):
         for tenant_id, doc_id in doc_keys:
             self.delete_doc(tenant_id, doc_id)
 
-        records = [self._chunk_to_record(ch) for ch in chunks]
+        contents = [f"{ch.section_path}\n{ch.text}" for ch in chunks]
+        vectors = self.embedder.embed_passages(contents)
+        records = [self._chunk_to_record(ch, vector=vec) for ch, vec in zip(chunks, vectors)]
         self._client.upsert(collection_name=self.collection_name, data=records)
 
     def delete_doc(self, tenant_id: str, doc_id: str) -> None:
@@ -320,7 +366,7 @@ class MilvusVectorStore(VectorStore):
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or top_k <= 0:
             return []
-        q_vec = self.embedder.embed(query)
+        q_vec = self.embedder.embed_query(query)
         expr = build_milvus_filter(
             tenant_id=tenant_id,
             acl_scopes=acl_scopes,
@@ -354,6 +400,46 @@ class MilvusVectorStore(VectorStore):
 
         scored.sort(key=lambda item: (-item[1], item[0].chunk_id))
         return scored[:top_k]
+
+    def list_all_chunks(self, batch_size: int = 1000) -> list[CompiledChunk]:
+        """Load all persisted CompiledChunks from Milvus using paginated queries."""
+        if not self._client.has_collection(self.collection_name):
+            return []
+        chunks_by_id: dict[str, CompiledChunk] = {}
+        offset = 0
+        limit = max(1, int(batch_size))
+        while True:
+            try:
+                rows = self._client.query(
+                    collection_name=self.collection_name,
+                    filter='chunk_id != ""',
+                    output_fields=self.OUTPUT_FIELDS,
+                    limit=limit,
+                    offset=offset,
+                )
+            except TypeError:
+                rows = self._client.query(
+                    collection_name=self.collection_name,
+                    filter='chunk_id != ""',
+                    output_fields=self.OUTPUT_FIELDS,
+                )
+                for row in rows or []:
+                    ch = self._record_to_chunk(row)
+                    if ch.chunk_id:
+                        chunks_by_id[ch.chunk_id] = ch
+                break
+            if not rows:
+                break
+            added = 0
+            for row in rows:
+                ch = self._record_to_chunk(row)
+                if ch.chunk_id and ch.chunk_id not in chunks_by_id:
+                    chunks_by_id[ch.chunk_id] = ch
+                    added += 1
+            if len(rows) < limit or added == 0:
+                break
+            offset += len(rows)
+        return [chunks_by_id[cid] for cid in sorted(chunks_by_id.keys())]
 
     def count_chunks(self, tenant_id: str | None = None, doc_id: str | None = None) -> int:
         expr = build_milvus_filter(

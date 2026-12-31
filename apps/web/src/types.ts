@@ -62,6 +62,9 @@ export interface QueryResponse {
   conflict_warnings: string[];
   retrieved_chunks: RetrievedChunk[];
   latency_ms: LatencyBreakdown;
+  generation_mode?: "extractive" | "llm_grounded" | "extractive_fallback" | string;
+  generator_model?: string;
+  fallback_reason?: string | null;
 }
 
 export interface BackendMeta {
@@ -75,16 +78,54 @@ export interface BackendMeta {
   [key: string]: unknown;
 }
 
+export interface JWTClaims {
+  sub: string;
+  iss: string;
+  exp: number;
+  nbf?: number;
+  iat?: number;
+  tenant_id: string;
+  acl_scopes: string[];
+  roles: string[];
+}
+
+export interface DevTokenResponse {
+  token: string;
+  token_type: string;
+  persona: string;
+  expires_in: number;
+  claims: JWTClaims;
+}
+
+export interface AuthState {
+  mode: "dev-header" | "jwt";
+  devAuthEnabled: boolean;
+  persona: string;
+  token: string | null;
+  claims: Partial<JWTClaims> | null;
+}
+
 export interface HealthzResponse {
   status: string;
   service: string;
   engine_status: string;
+  auth_mode?: string;
+  dev_auth_enabled?: boolean;
+  dev_samples_enabled?: boolean;
+  hydrated_index_docs?: number;
+  engine_hydration?: {
+    hydrated_docs: number;
+    hydrated_chunks: number;
+    hydrated_ontology_terms: number;
+  };
   event_bus_backend?: string;
   event_bus?: BackendMeta;
   engine_backends?: {
+    embedder?: BackendMeta;
     vector_store?: BackendMeta;
     graph_store?: BackendMeta;
     reranker?: BackendMeta;
+    generator?: BackendMeta;
   };
 }
 
@@ -135,18 +176,26 @@ export interface GraphEdge {
 export interface OverviewResponse {
   service: string;
   tenant_id?: string | null;
+  hydrated_docs?: number;
+  hydrated_chunks?: number;
+  hydrated_ontology_terms?: number;
   event_bus_backend?: string;
   event_bus?: BackendMeta;
   backends?: {
+    embedder?: BackendMeta;
     vector_store?: BackendMeta;
     graph_store?: BackendMeta;
     reranker?: BackendMeta;
+    generator?: BackendMeta;
   };
   corpus: {
     documents: number;
     chunks: number;
     write_count: number;
     noop_count: number;
+    hydrated_docs?: number;
+    hydrated_chunks?: number;
+    hydrated_ontology_terms?: number;
     document_list: OverviewDocument[];
   };
   lifecycle_counts: Record<string, number>;
@@ -225,6 +274,8 @@ export interface AblationReport {
   corpus_version: string;
   dataset_version: string;
   cross_encoder_model?: string | null;
+  embedding_model?: string | null;
+  embedding_dimension?: number;
   corpus_stats: {
     documents: number;
     chunks: number;

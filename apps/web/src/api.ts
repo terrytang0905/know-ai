@@ -1,8 +1,10 @@
 import type {
   AblationReport,
   CorpusSamplesResponse,
+  DevTokenResponse,
   DocumentEnvelope,
   HealthzResponse,
+  JWTClaims,
   MetricsSnapshot,
   OverviewResponse,
   QueryRequestPayload,
@@ -11,14 +13,47 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
 
+let activeAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  activeAuthToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getAuthToken(): string | null {
+  return activeAuthToken;
+}
+
+export function decodeJwtPayload(token: string): Partial<JWTClaims> | null {
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const decoded = atob(padded);
+    const parsed = JSON.parse(decoded);
+    if (parsed && typeof parsed === "object") {
+      return parsed as Partial<JWTClaims>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function requestJSON<T>(
   path: string,
   options: RequestInit = {},
+  includeAuth = true,
 ): Promise<T> {
+  const extraHeaders: Record<string, string> = {};
+  if (includeAuth && activeAuthToken && path.startsWith("/v1/")) {
+    extraHeaders["Authorization"] = `Bearer ${activeAuthToken}`;
+  }
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...extraHeaders,
       ...(options.headers || {}),
     },
   });
@@ -43,7 +78,18 @@ async function requestJSON<T>(
 
 export const api = {
   healthz(): Promise<HealthzResponse> {
-    return requestJSON<HealthzResponse>("/healthz");
+    return requestJSON<HealthzResponse>("/healthz", {}, false);
+  },
+
+  mintDevToken(persona: string): Promise<DevTokenResponse> {
+    return requestJSON<DevTokenResponse>(
+      "/v1/auth/dev-token",
+      {
+        method: "POST",
+        body: JSON.stringify({ persona }),
+      },
+      false,
+    );
   },
 
   metrics(): Promise<MetricsSnapshot> {

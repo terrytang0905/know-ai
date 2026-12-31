@@ -167,6 +167,14 @@ services:
       KNOW_AI_BACKEND_CONNECT_BACKOFF_SEC: "${KNOW_AI_BACKEND_CONNECT_BACKOFF_SEC:-2.0}"
       RERANKER_BACKEND: "${RERANKER_BACKEND:-deterministic}"
       CROSS_ENCODER_MODEL: "${CROSS_ENCODER_MODEL:-cross-encoder/ms-marco-MiniLM-L-6-v2}"
+      EMBEDDER_BACKEND: "${EMBEDDER_BACKEND:-deterministic}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}"
+      GENERATOR_BACKEND: "${GENERATOR_BACKEND:-extractive}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.deepseek.com/v1}"
+      LLM_MODEL: "${LLM_MODEL:-deepseek-flash}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      LLM_TIMEOUT_SEC: "${LLM_TIMEOUT_SEC:-15.0}"
       HF_ENDPOINT: "${HF_ENDPOINT:-https://hf-mirror.com}"
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
@@ -203,6 +211,12 @@ services:
       KAFKA_TOPIC_DLQ: "${KAFKA_TOPIC_DLQ:-knowai.docs.dlq}"
       KAFKA_CONSUMER_GROUP: "${KAFKA_CONSUMER_GROUP:-knowai-gateway-sync}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+      # Wave 2A JWT authentication & strict RBAC (set ENABLE_DEV_AUTH_TOKEN=false & ENABLE_DEV_SAMPLES=false in prod)
+      AUTH_MODE: "${AUTH_MODE:-jwt}"
+      JWT_SECRET: "${JWT_SECRET:-knowai-local-dev-jwt-secret-change-me}"
+      JWT_ISSUER: "${JWT_ISSUER:-know-ai}"
+      ENABLE_DEV_AUTH_TOKEN: "${ENABLE_DEV_AUTH_TOKEN:-true}"
+      ENABLE_DEV_SAMPLES: "${ENABLE_DEV_SAMPLES:-true}"
     healthcheck:
       test: ["CMD", "/app/gateway", "-healthcheck"]
       interval: 10s

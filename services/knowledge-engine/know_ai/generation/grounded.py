@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import re
 from typing import Callable
 
+from know_ai.generation.synthesizer import (
+    AnswerSynthesizer,
+    ExtractiveSynthesizer,
+    sanitize_secret_text,
+    verify_grounded_synthesis,
+)
 from know_ai.models import Citation, QueryRequest, RetrievedChunk
 from know_ai.retrieval.pipeline import PipelineConfig
 from know_ai.text import extract_code_identifiers, tokenize
@@ -12,8 +19,24 @@ from know_ai.text import extract_code_identifiers, tokenize
 _SENT_SPLIT_RE = re.compile(r"(?<=[。！？.!?])\s+|\n+")
 
 
+@dataclass
+class GroundedBuildResult:
+    answer: str
+    abstained: bool
+    abstention_reason: str | None
+    confidence: float
+    citations: list[Citation]
+    conflict_warnings: list[str]
+    generation_mode: str = "extractive"
+    generator_model: str = "deterministic-extractive-v1"
+    fallback_reason: str | None = None
+
+
 class GroundedAnswerBuilder:
     """Builds traceable, citation-grounded answers and enforces the Abstention Gate."""
+
+    def __init__(self, synthesizer: AnswerSynthesizer | None = None) -> None:
+        self.synthesizer: AnswerSynthesizer = synthesizer or ExtractiveSynthesizer()
 
     def build(
         self,
@@ -24,14 +47,42 @@ class GroundedAnswerBuilder:
         term_idf_fn: Callable[[str], float] | None = None,
         query_entities: list[str] | None = None,
     ) -> tuple[str, bool, str | None, float, list[Citation], list[str]]:
+        res = self.build_with_metadata(
+            req,
+            retrieved,
+            cfg,
+            term_idf_fn=term_idf_fn,
+            query_entities=query_entities,
+        )
+        return (
+            res.answer,
+            res.abstained,
+            res.abstention_reason,
+            res.confidence,
+            res.citations,
+            res.conflict_warnings,
+        )
+
+    def build_with_metadata(
+        self,
+        req: QueryRequest,
+        retrieved: list[RetrievedChunk],
+        cfg: PipelineConfig,
+        *,
+        term_idf_fn: Callable[[str], float] | None = None,
+        query_entities: list[str] | None = None,
+    ) -> GroundedBuildResult:
         if not retrieved:
-            return (
-                "I cannot answer this request because no authorized active knowledge matches the query under your current tenant and ACL permissions.",
-                True,
-                "no_authorized_evidence",
-                0.0,
-                [],
-                [],
+            return GroundedBuildResult(
+                answer="I cannot answer this request because no authorized active knowledge matches the query under your current tenant and ACL permissions.",
+                abstained=True,
+                abstention_reason="no_authorized_evidence",
+                confidence=0.0,
+                citations=[],
+                conflict_warnings=[],
+                generation_mode="extractive",
+                generator_model=self.synthesizer.model_name,
+                fallback_reason=None,
             )
 
         top = retrieved[0]
@@ -78,44 +129,56 @@ class GroundedAnswerBuilder:
         # Calibrated confidence combines rerank score and lexical/graph/cross-lingual grounding
         confidence = max(0.0, min(1.0, 0.72 * top_score + 0.28 * effective_grounding))
 
-        # Abstention Gate (active in full veKnow pipeline B3)
+        # Abstention Gate (active in full veKnow pipeline B3; runs strictly BEFORE any LLM call)
         if cfg.enable_abstention_gate:
             if q_codes and len(missing_codes) == len(q_codes):
-                return (
-                    f"I cannot answer because the referenced identifier(s) ({', '.join(c.upper() for c in missing_codes)}) are not present in authorized active knowledge.",
-                    True,
-                    "unsupported_identifier",
-                    round(confidence * 0.5, 4),
-                    [],
-                    [],
+                return GroundedBuildResult(
+                    answer=f"I cannot answer because the referenced identifier(s) ({', '.join(c.upper() for c in missing_codes)}) are not present in authorized active knowledge.",
+                    abstained=True,
+                    abstention_reason="unsupported_identifier",
+                    confidence=round(confidence * 0.5, 4),
+                    citations=[],
+                    conflict_warnings=[],
+                    generation_mode="extractive",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=None,
                 )
             effective_score = max(top_score, confidence if cross_lingual_grounded else top_score)
             if effective_score < cfg.abstention_threshold:
-                return (
-                    f"I cannot provide a verified answer because retrieval confidence ({top_score:.2f}) is below the abstention threshold ({cfg.abstention_threshold:.2f}).",
-                    True,
-                    "low_rerank_confidence",
-                    round(confidence, 4),
-                    [],
-                    [],
+                return GroundedBuildResult(
+                    answer=f"I cannot provide a verified answer because retrieval confidence ({top_score:.2f}) is below the abstention threshold ({cfg.abstention_threshold:.2f}).",
+                    abstained=True,
+                    abstention_reason="low_rerank_confidence",
+                    confidence=round(confidence, 4),
+                    citations=[],
+                    conflict_warnings=[],
+                    generation_mode="extractive",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=None,
                 )
             if effective_grounding < 0.24:
-                return (
-                    "I cannot answer this question because the retrieved documents do not contain sufficient grounded evidence for the requested facts.",
-                    True,
-                    "unsupported_fact",
-                    round(confidence * 0.75, 4),
-                    [],
-                    [],
+                return GroundedBuildResult(
+                    answer="I cannot answer this question because the retrieved documents do not contain sufficient grounded evidence for the requested facts.",
+                    abstained=True,
+                    abstention_reason="unsupported_fact",
+                    confidence=round(confidence * 0.75, 4),
+                    citations=[],
+                    conflict_warnings=[],
+                    generation_mode="extractive",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=None,
                 )
             if effective_grounding < 0.10:
-                return (
-                    "I cannot answer this question because the evidence coverage is insufficient to verify the requested claim.",
-                    True,
-                    "insufficient_evidence",
-                    round(confidence * 0.6, 4),
-                    [],
-                    [],
+                return GroundedBuildResult(
+                    answer="I cannot answer this question because the evidence coverage is insufficient to verify the requested claim.",
+                    abstained=True,
+                    abstention_reason="insufficient_evidence",
+                    confidence=round(confidence * 0.6, 4),
+                    citations=[],
+                    conflict_warnings=[],
+                    generation_mode="extractive",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=None,
                 )
 
         # Select supporting chunks (top chunk + strongly relevant/conflicting/multi-hop companions)
@@ -174,8 +237,65 @@ class GroundedAnswerBuilder:
             for warn in conflict_warnings:
                 answer_lines.append(f"WARNING: {warn}")
 
-        answer = "\n".join(answer_lines)
-        return answer, False, None, round(confidence, 4), citations, conflict_warnings
+        extractive_answer = "\n".join(answer_lines)
+
+        if self.synthesizer.is_llm:
+            try:
+                llm_text = self.synthesizer.synthesize(req, selected, conflict_warnings)
+            except Exception as exc:
+                reason = sanitize_secret_text(str(exc) or type(exc).__name__)
+                return GroundedBuildResult(
+                    answer=extractive_answer,
+                    abstained=False,
+                    abstention_reason=None,
+                    confidence=round(confidence, 4),
+                    citations=citations,
+                    conflict_warnings=conflict_warnings,
+                    generation_mode="extractive_fallback",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=reason,
+                )
+
+            ok, fail_reason, _ = verify_grounded_synthesis(llm_text, selected)
+            if ok:
+                final_answer = llm_text
+                if conflict_warnings and "warning:" not in final_answer.lower():
+                    final_answer = final_answer + "\n\n" + "\n".join(f"WARNING: {w}" for w in conflict_warnings)
+                return GroundedBuildResult(
+                    answer=final_answer,
+                    abstained=False,
+                    abstention_reason=None,
+                    confidence=round(confidence, 4),
+                    citations=citations,
+                    conflict_warnings=conflict_warnings,
+                    generation_mode="llm_grounded",
+                    generator_model=self.synthesizer.model_name,
+                    fallback_reason=None,
+                )
+
+            return GroundedBuildResult(
+                answer=extractive_answer,
+                abstained=False,
+                abstention_reason=None,
+                confidence=round(confidence, 4),
+                citations=citations,
+                conflict_warnings=conflict_warnings,
+                generation_mode="extractive_fallback",
+                generator_model=self.synthesizer.model_name,
+                fallback_reason=fail_reason or "citation_verification_failed",
+            )
+
+        return GroundedBuildResult(
+            answer=extractive_answer,
+            abstained=False,
+            abstention_reason=None,
+            confidence=round(confidence, 4),
+            citations=citations,
+            conflict_warnings=conflict_warnings,
+            generation_mode="extractive",
+            generator_model=self.synthesizer.model_name,
+            fallback_reason=None,
+        )
 
     @staticmethod
     def _extract_best_snippet(rc: RetrievedChunk, q_set: set[str]) -> str:

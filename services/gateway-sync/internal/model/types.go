@@ -147,6 +147,14 @@ type OntologyRegisterRequest struct {
 	Terms    []map[string]any `json:"terms"`
 }
 
+// IndexedDocumentSummary mirrors GET /internal/documents items from Knowledge Engine for IndexState hydration.
+type IndexedDocumentSummary struct {
+	DocID       string `json:"doc_id"`
+	TenantID    string `json:"tenant_id"`
+	ContentHash string `json:"content_hash"`
+	Version     string `json:"version"`
+}
+
 // ReconcileReport summarizes drift detection and compensating writes.
 type ReconcileReport struct {
 	TenantID       string      `json:"tenant_id"`
@@ -232,6 +240,9 @@ type QueryResponse struct {
 	ConflictWarnings []string         `json:"conflict_warnings"`
 	RetrievedChunks  []map[string]any `json:"retrieved_chunks"`
 	LatencyMs        LatencyBreakdown `json:"latency_ms"`
+	GenerationMode   string           `json:"generation_mode,omitempty"`
+	GeneratorModel   string           `json:"generator_model,omitempty"`
+	FallbackReason   *string          `json:"fallback_reason,omitempty"`
 }
 
 // MetricsSnapshot is returned by GET /v1/metrics.

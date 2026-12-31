@@ -126,15 +126,21 @@ class FakeMilvusClient:
         collection_name: str,
         filter: str = "",
         output_fields: list[str] | None = None,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
         col = self.rows[collection_name]
         out = []
-        for row in col.values():
+        for row in [col[k] for k in sorted(col.keys())]:
             if self._matches_filter(row, filter):
                 if output_fields:
                     out.append({k: row.get(k) for k in output_fields})
                 else:
                     out.append(dict(row))
+        if offset:
+            out = out[offset:]
+        if limit is not None:
+            out = out[:limit]
         return out
 
     def search(
@@ -183,6 +189,41 @@ class FakeNeo4jSession:
         if q.startswith("CREATE CONSTRAINT") or q.startswith("CREATE INDEX"):
             self.driver.schema_statements.append(q)
             return []
+
+        if "MERGE (o:OntologyTerm {uid: $uid})" in q:
+            uid = params["uid"]
+            existing = self.driver.ontology_terms.get(uid)
+            if existing is None:
+                self.driver.ontology_terms[uid] = {
+                    "uid": uid,
+                    "tenant_id": params["tenant_id"],
+                    "entity_id": params["entity_id"],
+                    "name": params["name"],
+                    "entity_type": params["entity_type"],
+                    "aliases": list(params["aliases"]),
+                }
+            else:
+                if params["entity_type"]:
+                    existing["entity_type"] = params["entity_type"]
+                existing["name"] = params["name"]
+                existing["aliases"] = list(dict.fromkeys([*existing["aliases"], *params["aliases"]]))
+            return []
+
+        if "MATCH (o:OntologyTerm" in q:
+            t = params.get("tenant_id")
+            rows = [
+                {
+                    "tenant_id": o["tenant_id"],
+                    "entity_id": o["entity_id"],
+                    "name": o["name"],
+                    "entity_type": o["entity_type"],
+                    "aliases": list(o["aliases"]),
+                }
+                for o in self.driver.ontology_terms.values()
+                if t is None or o["tenant_id"] == t
+            ]
+            rows.sort(key=lambda r: (r["tenant_id"], r["entity_id"]))
+            return rows
 
         if "MERGE (e:Entity {uid: $uid})" in q:
             uid = params["uid"]
@@ -373,6 +414,7 @@ class FakeNeo4jSession:
 class FakeNeo4jDriver:
     def __init__(self) -> None:
         self.entities: dict[str, dict[str, Any]] = {}
+        self.ontology_terms: dict[str, dict[str, Any]] = {}
         self.edges: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
         self.chunks: dict[str, dict[str, Any]] = {}
         self.mentions: dict[str, set[str]] = {}
@@ -397,8 +439,9 @@ class ProductionAdapterTests(unittest.TestCase):
         self.assertIn('lifecycle_status in ["active", "conflicted"]', expr)
         self.assertIn('array_contains_any(acl_scopes, ["__public__", "engineering", "public"])', expr)
 
+        # Wildcard "*" must NEVER bypass ACL filtering in Milvus
         expr_wild = build_milvus_filter(tenant_id="acme", acl_scopes=["*"], include_deprecated=True)
-        self.assertNotIn("array_contains_any", expr_wild)
+        self.assertIn('array_contains_any(acl_scopes, ["__public__"])', expr_wild)
         self.assertNotIn("lifecycle_status", expr_wild)
 
         fake_client = FakeMilvusClient()
@@ -517,7 +560,7 @@ class ProductionAdapterTests(unittest.TestCase):
         neo_store = Neo4jGraphStore(uri="bolt://fake:7687", user="neo4j", password="dev", driver=fake_driver)
         mem_store = InMemoryGraphStore()
 
-        self.assertEqual(len(fake_driver.schema_statements), 4)
+        self.assertEqual(len(fake_driver.schema_statements), 6)
 
         terms = [
             {"entity_id": "OrderGateway", "name": "OrderGateway", "entity_type": "Service", "aliases": ["OGW", "订单网关"]},

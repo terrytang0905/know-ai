@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AblationConfigResult, AblationReport } from "../types";
+import type { AblationConfigResult, AblationReport, LanguageBucket } from "../types";
 
 interface ChartSpec {
   title: string;
@@ -24,6 +24,9 @@ function shortCfgName(name: string): string {
   if (name.startsWith("B2")) return "B2 +Graph";
   if (name.startsWith("B3")) return "B3 Full Det";
   if (name.startsWith("B4")) return "B4 Neural CE";
+  if (name.startsWith("B5")) return "B5 E5 Vec";
+  if (name.startsWith("B6")) return "B6 E5 Hybrid";
+  if (name.startsWith("B7")) return "B7 E5+CE";
   return name;
 }
 
@@ -44,18 +47,33 @@ export function AblationDashboard() {
     : [];
   const firstEntry = splitEntries[0]?.[1];
 
-  const b3Lang = report?.splits[split]?.["B3_full_veknow_deterministic"]?.language_breakdown;
-  const b4Lang = report?.splits[split]?.["B4_full_veknow_neural_cross_encoder"]?.language_breakdown;
+  const langCompareConfigs: Array<{ key: string; label: string }> = [
+    { key: "B0_vector_only", label: "B0_det_vec" },
+    { key: "B3_full_veknow_deterministic", label: "B3_det_full" },
+    { key: "B4_full_veknow_neural_cross_encoder", label: "B4_det_ce" },
+    { key: "B5_semantic_e5_vector_only", label: "B5_e5_vec" },
+    { key: "B6_full_veknow_semantic_e5_hybrid", label: "B6_e5_hybrid" },
+    { key: "B7_full_veknow_semantic_e5_neural_ce", label: "B7_e5_ce" },
+  ].filter((c) => Boolean(report?.splits[split]?.[c.key]?.language_breakdown));
+
+  const langKeys = Array.from(
+    new Set(
+      langCompareConfigs.flatMap((c) =>
+        Object.keys(report?.splits[split]?.[c.key]?.language_breakdown || {}),
+      ),
+    ),
+  ).sort();
 
   return (
     <div data-testid="view-ablation">
       <div className="card">
         <div className="card-header">
           <div>
-            <h2>Golden Dataset Ablation Dashboard ({report?.ablation_version || "v2"})</h2>
+            <h2>Golden Dataset Ablation Dashboard ({report?.ablation_version || "v3"})</h2>
             <div className="muted" style={{ fontSize: 12 }}>
               Source: <span className="mono">{report?.source_file || "loading..."}</span> · Corpus v
               {report?.corpus_version || "1.0.0"} · Dataset v{report?.dataset_version || "1.0.0"}
+              {report?.embedding_model ? ` · Embedder: ${report.embedding_model} (${report.embedding_dimension || 384}d)` : ""}
               {report?.cross_encoder_model ? ` · Neural CE: ${report.cross_encoder_model}` : ""}
             </div>
           </div>
@@ -138,12 +156,13 @@ export function AblationDashboard() {
               value: item.metrics[chart.key],
             }));
             const maxVal = chart.maxVal ?? Math.max(1, ...values.map((v) => v.value)) * 1.15;
+            const svgHeight = Math.max(190, 24 + values.length * 34);
             return (
               <div key={chart.key} className="card">
                 <div className="card-header">
                   <h3>{chart.title}</h3>
                 </div>
-                <svg viewBox="0 0 460 190" width="100%" height="190" role="img" aria-label={chart.title}>
+                <svg viewBox={`0 0 460 ${svgHeight}`} width="100%" height={svgHeight} role="img" aria-label={chart.title}>
                   {values.map((row, idx) => {
                     const y = 16 + idx * 34;
                     const barW = Math.max(3, (row.value / maxVal) * 260);
@@ -167,10 +186,10 @@ export function AblationDashboard() {
         </div>
       )}
 
-      {b3Lang && b4Lang && (
+      {langCompareConfigs.length > 0 && langKeys.length > 0 && (
         <div className="card">
           <div className="card-header">
-            <h3>Language Breakdown ({split}: B3 Deterministic vs B4 Neural Cross-Encoder)</h3>
+            <h3>Language Breakdown ({split}: English vs CJK/Bilingual)</h3>
           </div>
           <div className="table-wrap">
             <table>
@@ -187,33 +206,32 @@ export function AblationDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {Array.from(new Set([...Object.keys(b3Lang), ...Object.keys(b4Lang)]))
-                  .sort()
-                  .flatMap((lang) =>
-                    [
-                      { label: "B3_deterministic", bucket: b3Lang[lang] },
-                      { label: "B4_neural_ce", bucket: b4Lang[lang] },
-                    ]
-                      .filter((x) => Boolean(x.bucket))
-                      .map((x) => (
-                        <tr key={`${lang}-${x.label}`}>
-                          <td className="mono">{lang}</td>
-                          <td className="mono">{x.label}</td>
-                          <td className="num">{x.bucket.total}</td>
-                          <td className="num">{x.bucket.recall_at_3 === null ? "n/a" : x.bucket.recall_at_3.toFixed(4)}</td>
-                          <td className="num">{x.bucket.mrr_at_5 === null ? "n/a" : x.bucket.mrr_at_5.toFixed(4)}</td>
-                          <td className="num">
-                            {x.bucket.citation_support_rate === null ? "n/a" : x.bucket.citation_support_rate.toFixed(4)}
-                          </td>
-                          <td className="num">
-                            {x.bucket.abstention_accuracy === null ? "n/a" : x.bucket.abstention_accuracy.toFixed(4)}
-                          </td>
-                          <td className="num">
-                            {x.bucket.hallucination_rate === null ? "n/a" : x.bucket.hallucination_rate.toFixed(4)}
-                          </td>
-                        </tr>
-                      )),
-                  )}
+                {langKeys.flatMap((lang) =>
+                  langCompareConfigs
+                    .map((cfg) => ({
+                      label: cfg.label,
+                      bucket: report?.splits[split]?.[cfg.key]?.language_breakdown?.[lang],
+                    }))
+                    .filter((x): x is { label: string; bucket: LanguageBucket } => Boolean(x.bucket))
+                    .map((x) => (
+                      <tr key={`${lang}-${x.label}`}>
+                        <td className="mono">{lang}</td>
+                        <td className="mono">{x.label}</td>
+                        <td className="num">{x.bucket.total}</td>
+                        <td className="num">{x.bucket.recall_at_3 === null ? "n/a" : x.bucket.recall_at_3.toFixed(4)}</td>
+                        <td className="num">{x.bucket.mrr_at_5 === null ? "n/a" : x.bucket.mrr_at_5.toFixed(4)}</td>
+                        <td className="num">
+                          {x.bucket.citation_support_rate === null ? "n/a" : x.bucket.citation_support_rate.toFixed(4)}
+                        </td>
+                        <td className="num">
+                          {x.bucket.abstention_accuracy === null ? "n/a" : x.bucket.abstention_accuracy.toFixed(4)}
+                        </td>
+                        <td className="num">
+                          {x.bucket.hallucination_rate === null ? "n/a" : x.bucket.hallucination_rate.toFixed(4)}
+                        </td>
+                      </tr>
+                    )),
+                )}
               </tbody>
             </table>
           </div>

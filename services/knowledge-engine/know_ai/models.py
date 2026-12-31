@@ -103,6 +103,7 @@ class CompiledChunk:
     section_path: str
     chunk_type: str  # "text" | "table"
     text: str
+    source: str = ""
     expires_at: str | None = None
     entities: list[str] = field(default_factory=list)
     lifecycle_status: str = "active"
@@ -128,6 +129,7 @@ class CompiledChunk:
             "section_path": self.section_path,
             "chunk_type": self.chunk_type,
             "text": self.text,
+            "source": self.source,
             "entities": list(self.entities),
             "lifecycle_status": self.lifecycle_status,
             "conflict_doc_ids": list(self.conflict_doc_ids),
@@ -276,9 +278,12 @@ class QueryResponse:
     conflict_warnings: list[str]
     retrieved_chunks: list[dict[str, Any]]
     latency_ms: LatencyBreakdown
+    generation_mode: str = "extractive"
+    generator_model: str = "deterministic-extractive-v1"
+    fallback_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "query": self.query,
             "answer": self.answer,
             "abstained": self.abstained,
@@ -288,4 +293,9 @@ class QueryResponse:
             "conflict_warnings": list(self.conflict_warnings),
             "retrieved_chunks": list(self.retrieved_chunks),
             "latency_ms": self.latency_ms.to_dict(),
+            "generation_mode": self.generation_mode,
+            "generator_model": self.generator_model,
         }
+        if self.fallback_reason is not None:
+            payload["fallback_reason"] = self.fallback_reason
+        return payload

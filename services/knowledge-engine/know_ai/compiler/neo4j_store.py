@@ -128,11 +128,93 @@ class Neo4jGraphStore(GraphStore):
         statements = [
             "CREATE CONSTRAINT knowai_entity_uid IF NOT EXISTS FOR (e:Entity) REQUIRE e.uid IS UNIQUE",
             "CREATE CONSTRAINT knowai_chunk_uid IF NOT EXISTS FOR (c:Chunk) REQUIRE c.uid IS UNIQUE",
+            "CREATE CONSTRAINT knowai_ontology_term_uid IF NOT EXISTS FOR (o:OntologyTerm) REQUIRE o.uid IS UNIQUE",
             "CREATE INDEX knowai_entity_tenant_idx IF NOT EXISTS FOR (e:Entity) ON (e.tenant_id, e.entity_id)",
             "CREATE INDEX knowai_chunk_doc_idx IF NOT EXISTS FOR (c:Chunk) ON (c.tenant_id, c.doc_id)",
+            "CREATE INDEX knowai_ontology_term_tenant_idx IF NOT EXISTS FOR (o:OntologyTerm) ON (o.tenant_id, o.entity_id)",
         ]
         for stmt in statements:
             self._run(stmt)
+
+    def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
+        for item in terms:
+            name = str(item["name"]).strip()
+            eid = str(item.get("entity_id") or name).strip()
+            etype = str(item.get("entity_type") or "Entity").strip()
+            aliases = sorted({str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()})
+            uid = _entity_uid(tenant_id, eid)
+            self._run(
+                """
+                MERGE (o:OntologyTerm {uid: $uid})
+                ON CREATE SET
+                    o.tenant_id = $tenant_id,
+                    o.entity_id = $entity_id,
+                    o.name = $name,
+                    o.entity_type = $entity_type,
+                    o.aliases = $aliases
+                ON MATCH SET
+                    o.name = $name,
+                    o.entity_type = CASE
+                        WHEN $entity_type <> '' THEN $entity_type
+                        ELSE coalesce(o.entity_type, 'Entity')
+                    END,
+                    o.aliases = [x IN coalesce(o.aliases, []) WHERE NOT x IN $aliases] + $aliases
+                """,
+                {
+                    "uid": uid,
+                    "tenant_id": tenant_id,
+                    "entity_id": eid,
+                    "name": name,
+                    "entity_type": etype or "Entity",
+                    "aliases": aliases,
+                },
+            )
+            self.upsert_entity(
+                EntityNode(
+                    entity_id=eid,
+                    name=name,
+                    entity_type=etype or "Entity",
+                    aliases=aliases,
+                    tenant_id=tenant_id,
+                )
+            )
+
+    def load_ontology_terms(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        if tenant_id:
+            rows = self._run(
+                """
+                MATCH (o:OntologyTerm {tenant_id: $tenant_id})
+                RETURN o.tenant_id AS tenant_id, o.entity_id AS entity_id, o.name AS name,
+                       coalesce(o.entity_type, 'Entity') AS entity_type, coalesce(o.aliases, []) AS aliases
+                ORDER BY o.tenant_id, o.entity_id
+                """,
+                {"tenant_id": tenant_id},
+            )
+        else:
+            rows = self._run(
+                """
+                MATCH (o:OntologyTerm)
+                RETURN o.tenant_id AS tenant_id, o.entity_id AS entity_id, o.name AS name,
+                       coalesce(o.entity_type, 'Entity') AS entity_type, coalesce(o.aliases, []) AS aliases
+                ORDER BY o.tenant_id, o.entity_id
+                """
+            )
+        terms: list[dict[str, Any]] = []
+        for row in rows:
+            eid = str(row.get("entity_id") or "").strip()
+            tid = str(row.get("tenant_id") or "").strip()
+            if not eid or not tid:
+                continue
+            terms.append(
+                {
+                    "tenant_id": tid,
+                    "entity_id": eid,
+                    "name": str(row.get("name") or eid).strip(),
+                    "entity_type": str(row.get("entity_type") or "Entity").strip(),
+                    "aliases": [str(a).strip() for a in (row.get("aliases") or []) if str(a).strip()],
+                }
+            )
+        return terms
 
     def upsert_entity(self, node: EntityNode) -> None:
         uid = _entity_uid(node.tenant_id, node.entity_id)
