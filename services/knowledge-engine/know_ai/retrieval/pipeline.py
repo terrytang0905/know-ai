@@ -32,8 +32,15 @@ class PipelineConfig:
     abstention_threshold: float = 0.36
 
     @classmethod
-    def from_dict(cls, overrides: dict[str, Any] | None) -> "PipelineConfig":
-        cfg = cls()
+    def from_dict(
+        cls,
+        overrides: dict[str, Any] | None,
+        base: "PipelineConfig | None" = None,
+    ) -> "PipelineConfig":
+        if base is not None:
+            cfg = cls(**{f: getattr(base, f) for f in cls.__dataclass_fields__})
+        else:
+            cfg = cls()
         if not overrides:
             return cfg
         for field_name in cfg.__dataclass_fields__:
@@ -65,12 +72,14 @@ class HybridRetrievalPipeline:
         vector_store: VectorStore,
         graph_store: GraphStore,
         reranker: CrossEncoderReranker | None = None,
+        config: PipelineConfig | None = None,
     ) -> None:
         self.bm25 = bm25
         self.vector_store = vector_store
         self.graph_store = graph_store
         self.graph_retriever = GraphRetriever(graph_store, max_hops=2)
         self.reranker = reranker or DeterministicCrossEncoder()
+        self.config = config or PipelineConfig()
 
     def retrieve(
         self,
@@ -78,7 +87,11 @@ class HybridRetrievalPipeline:
         chunks_by_id: dict[str, CompiledChunk],
         config: PipelineConfig | None = None,
     ) -> tuple[list[RetrievedChunk], LatencyBreakdown]:
-        cfg = config or PipelineConfig.from_dict(req.pipeline_config)
+        cfg = config or (
+            PipelineConfig.from_dict(req.pipeline_config, base=self.config)
+            if req.pipeline_config
+            else self.config
+        )
         latency = LatencyBreakdown()
         t_start = time.perf_counter()
 
@@ -109,7 +122,14 @@ class HybridRetrievalPipeline:
         vec_hits: list[tuple[CompiledChunk, float]] = []
         if cfg.enable_vector:
             t0 = time.perf_counter()
-            vec_hits = self.vector_store.search(req.query, top_k=pool_k, predicate=predicate)
+            vec_hits = self.vector_store.search(
+                req.query,
+                top_k=pool_k,
+                predicate=predicate,
+                tenant_id=req.tenant_id,
+                acl_scopes=req.acl_scopes,
+                include_deprecated=(not cfg.enable_version_governance or req.include_deprecated),
+            )
             latency.vector_ms = (time.perf_counter() - t0) * 1000.0
             for ch, score in vec_hits:
                 rc = merged.setdefault(ch.chunk_id, RetrievedChunk(chunk=ch))

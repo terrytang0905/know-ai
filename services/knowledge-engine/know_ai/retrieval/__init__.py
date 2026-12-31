@@ -2,31 +2,35 @@
 
 from know_ai.retrieval.bm25 import BM25Retriever
 from know_ai.retrieval.graph import GraphRetriever
+from know_ai.retrieval.milvus_store import MilvusVectorStore
 from know_ai.retrieval.pipeline import HybridRetrievalPipeline, PipelineConfig
 from know_ai.retrieval.reranker import (
     CrossEncoderReranker,
+    DEFAULT_CROSS_ENCODER_MODEL,
     DeterministicCrossEncoder,
     SentenceTransformersCrossEncoder,
+    sigmoid_logit,
 )
 from know_ai.retrieval.vector import (
     DeterministicDenseEmbedder,
     Embedder,
     InMemoryVectorStore,
-    QdrantVectorStoreAdapter,
     VectorStore,
 )
 
 __all__ = [
     "BM25Retriever",
     "CrossEncoderReranker",
+    "DEFAULT_CROSS_ENCODER_MODEL",
     "DeterministicCrossEncoder",
     "DeterministicDenseEmbedder",
     "Embedder",
     "GraphRetriever",
     "HybridRetrievalPipeline",
     "InMemoryVectorStore",
+    "MilvusVectorStore",
     "PipelineConfig",
-    "QdrantVectorStoreAdapter",
     "SentenceTransformersCrossEncoder",
     "VectorStore",
+    "sigmoid_logit",
 ]

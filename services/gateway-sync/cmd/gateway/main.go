@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,18 +19,67 @@ import (
 	syncengine "know-ai/gateway-sync/internal/sync"
 )
 
+func runHealthcheck(addr string) int {
+	targetURL := os.Getenv("GATEWAY_HEALTHCHECK_URL")
+	if targetURL == "" {
+		port := "8080"
+		if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
+			port = p
+		} else if strings.HasPrefix(addr, ":") && len(addr) > 1 {
+			port = addr[1:]
+		}
+		targetURL = fmt.Sprintf("http://127.0.0.1:%s/healthz", port)
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(targetURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "healthcheck failed: %v\n", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "healthcheck returned HTTP %d\n", resp.StatusCode)
+		return 1
+	}
+	return 0
+}
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /healthz endpoint and exit 0 if healthy")
+	flag.Parse()
+
 	addr := getenv("GATEWAY_ADDR", "127.0.0.1:8080")
+	if *healthcheck {
+		os.Exit(runHealthcheck(addr))
+	}
+
 	engineURL := getenv("ENGINE_BASE_URL", "http://127.0.0.1:8001")
-	timeoutMs, err := strconv.Atoi(getenv("ENGINE_TIMEOUT_MS", "5000"))
+	timeoutMs, err := strconv.Atoi(getenv("ENGINE_TIMEOUT_MS", "10000"))
 	if err != nil || timeoutMs <= 0 {
-		timeoutMs = 5000
+		timeoutMs = 10000
 	}
 
 	engineClient := gateway.NewHTTPEngineClient(engineURL, time.Duration(timeoutMs)*time.Millisecond)
-	bus := syncengine.NewMemoryEventBus(3)
+	bus, backendMode, err := syncengine.NewEventBusFromEnv()
+	if err != nil {
+		log.Fatalf("initialize event bus (%s): %v", backendMode, err)
+	}
+	if closer, ok := bus.(io.Closer); ok {
+		defer func() {
+			_ = closer.Close()
+		}()
+	}
+	if kb, ok := bus.(*syncengine.KafkaEventBus); ok {
+		initCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := kb.EnsureTopics(initCtx); err != nil {
+			log.Printf("kafka topic ensure warning (will rely on broker auto-create): %v", err)
+		}
+		cancel()
+	}
+
 	state := syncengine.NewIndexState()
 	handler := gateway.NewServer(engineClient, bus, state)
+	handler.SetAllowedOrigins(gateway.ParseAllowedOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")))
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

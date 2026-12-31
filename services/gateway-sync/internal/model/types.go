@@ -141,6 +141,12 @@ type ReconcileRequest struct {
 	Documents []DocumentEnvelope `json:"documents"`
 }
 
+// OntologyRegisterRequest carries domain ontology terms and aliases for a tenant.
+type OntologyRegisterRequest struct {
+	TenantID string           `json:"tenant_id"`
+	Terms    []map[string]any `json:"terms"`
+}
+
 // ReconcileReport summarizes drift detection and compensating writes.
 type ReconcileReport struct {
 	TenantID       string      `json:"tenant_id"`
@@ -162,6 +168,10 @@ type QueryRequest struct {
 	ACLScopes         []string       `json:"acl_scopes"`
 	TopK              int            `json:"top_k,omitempty"`
 	IncludeDeprecated bool           `json:"include_deprecated,omitempty"`
+	EnableBM25        *bool          `json:"enable_bm25,omitempty"`
+	EnableVector      *bool          `json:"enable_vector,omitempty"`
+	EnableGraph       *bool          `json:"enable_graph,omitempty"`
+	EnableRerank      *bool          `json:"enable_rerank,omitempty"`
 	PipelineConfig    map[string]any `json:"pipeline_config,omitempty"`
 }
 
@@ -226,14 +236,16 @@ type QueryResponse struct {
 
 // MetricsSnapshot is returned by GET /v1/metrics.
 type MetricsSnapshot struct {
-	TotalQueries        int64   `json:"total_queries"`
-	ErrorQueries        int64   `json:"error_queries"`
-	AbstainedQueries    int64   `json:"abstained_queries"`
-	P50LatencyMs        float64 `json:"p50_latency_ms"`
-	P95LatencyMs        float64 `json:"p95_latency_ms"`
-	SyncEventsPublished int64   `json:"sync_events_published"`
-	SyncEventsApplied   int64   `json:"sync_events_applied"`
-	SyncDedupSkipped    int64   `json:"sync_dedup_skipped"`
-	ConsumerOffset      int64   `json:"consumer_offset"`
-	DLQSize             int     `json:"dlq_size"`
+	TotalQueries        int64          `json:"total_queries"`
+	ErrorQueries        int64          `json:"error_queries"`
+	AbstainedQueries    int64          `json:"abstained_queries"`
+	P50LatencyMs        float64        `json:"p50_latency_ms"`
+	P95LatencyMs        float64        `json:"p95_latency_ms"`
+	SyncEventsPublished int64          `json:"sync_events_published"`
+	SyncEventsApplied   int64          `json:"sync_events_applied"`
+	SyncDedupSkipped    int64          `json:"sync_dedup_skipped"`
+	ConsumerOffset      int64          `json:"consumer_offset"`
+	DLQSize             int            `json:"dlq_size"`
+	EventBusBackend     string         `json:"event_bus_backend"`
+	Backends            map[string]any `json:"backends,omitempty"`
 }

@@ -68,6 +68,13 @@ func (m *MetricsTracker) Snapshot(bus syncengine.EventBus) model.MetricsSnapshot
 		snap.SyncDedupSkipped = bs.DedupSkipped
 		snap.ConsumerOffset = bs.ConsumerOffset
 		snap.DLQSize = bs.DLQSize
+		backendName, backendInfo := syncengine.BackendInfoOf(bus)
+		snap.EventBusBackend = backendName
+		snap.Backends = map[string]any{
+			"event_bus": backendInfo,
+		}
+	} else {
+		snap.EventBusBackend = "memory"
 	}
 	return snap
 }

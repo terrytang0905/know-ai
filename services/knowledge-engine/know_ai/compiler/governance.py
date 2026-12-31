@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import re
 from typing import Iterable
 
-from know_ai.compiler.ontology import InMemoryGraphStore
+from know_ai.compiler.ontology import GraphStore
 from know_ai.models import CompiledChunk, DocumentEnvelope, EntityNode, RelationEdge
 
 _VERSION_NUMS_RE = re.compile(r"\d+")
@@ -64,7 +64,7 @@ class VersionGovernanceEngine:
 
     def __init__(
         self,
-        graph_store: InMemoryGraphStore | None = None,
+        graph_store: GraphStore | None = None,
         reference_time: str | None = None,
     ) -> None:
         self.graph_store = graph_store

@@ -32,6 +32,20 @@ type EventBus interface {
 	Stats() BusStats
 }
 
+// BackendReporter optionally exposes EventBus backend configuration and health metadata.
+type BackendReporter interface {
+	BackendName() string
+	BackendInfo() map[string]any
+}
+
+// BackendInfoOf returns backend metadata for any EventBus implementation.
+func BackendInfoOf(bus EventBus) (string, map[string]any) {
+	if rep, ok := bus.(BackendReporter); ok {
+		return rep.BackendName(), rep.BackendInfo()
+	}
+	return "memory", map[string]any{"backend": "memory", "status": "ok"}
+}
+
 // MemoryEventBus is a thread-safe, deterministic local EventBus with offset tracking,
 // idempotent deduplication (doc_id + content_hash + op), retries, and DLQ quarantine.
 type MemoryEventBus struct {
@@ -195,13 +209,28 @@ func (b *MemoryEventBus) Stats() BusStats {
 	}
 }
 
-// KafkaConfig holds Phase 2 Kafka adapter settings (kept offline-safe in Phase 1).
+func (b *MemoryEventBus) BackendName() string {
+	return "memory"
+}
+
+func (b *MemoryEventBus) BackendInfo() map[string]any {
+	return map[string]any{
+		"backend":     "memory",
+		"status":      "ok",
+		"max_retries": b.maxRetries,
+	}
+}
+
+// KafkaConfig holds Phase 2 Kafka adapter settings.
 type KafkaConfig struct {
-	Brokers    []string
-	SyncTopic  string
-	DLQTopic   string
-	GroupID    string
-	MaxRetries int
+	Brokers           []string
+	SyncTopic         string
+	DLQTopic          string
+	GroupID           string
+	MaxRetries        int
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	DrainEmptyTimeout time.Duration
 }
 
 // KafkaEventBusStub is the Phase 2 adapter stub implementing EventBus for Apache Kafka.
