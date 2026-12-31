@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
+import json
 import os
 import sys
 import time
 from typing import Any
 
 from know_ai.compiler.ontology import GraphStore, InMemoryGraphStore
-from know_ai.models import EntityNode, RelationEdge, VALID_RELATION_TYPES
+from know_ai.models import DEFAULT_KB_ID, EntityNode, KnowledgeBase, RelationEdge, VALID_RELATION_TYPES
 from know_ai.text import normalize_entity_key
 
 
@@ -19,6 +20,18 @@ def _entity_uid(tenant_id: str, entity_id: str) -> str:
 
 def _chunk_uid(tenant_id: str, chunk_id: str) -> str:
     return f"{tenant_id}::{chunk_id}"
+
+
+def _kb_uid(tenant_id: str, kb_id: str) -> str:
+    return f"{tenant_id}::{kb_id}"
+
+
+def _memory_uid(tenant_id: str, user_id: str, memory_id: str) -> str:
+    return f"{tenant_id}::{user_id}::{memory_id}"
+
+
+def _skill_uid(tenant_id: str, skill_id: str) -> str:
+    return f"{tenant_id}::{skill_id}"
 
 
 def _resolve_retry_config(
@@ -129,9 +142,15 @@ class Neo4jGraphStore(GraphStore):
             "CREATE CONSTRAINT knowai_entity_uid IF NOT EXISTS FOR (e:Entity) REQUIRE e.uid IS UNIQUE",
             "CREATE CONSTRAINT knowai_chunk_uid IF NOT EXISTS FOR (c:Chunk) REQUIRE c.uid IS UNIQUE",
             "CREATE CONSTRAINT knowai_ontology_term_uid IF NOT EXISTS FOR (o:OntologyTerm) REQUIRE o.uid IS UNIQUE",
+            "CREATE CONSTRAINT knowai_kb_uid IF NOT EXISTS FOR (k:KnowledgeBase) REQUIRE k.uid IS UNIQUE",
+            "CREATE CONSTRAINT knowai_memory_uid IF NOT EXISTS FOR (m:Memory) REQUIRE m.uid IS UNIQUE",
+            "CREATE CONSTRAINT knowai_skill_uid IF NOT EXISTS FOR (s:Skill) REQUIRE s.uid IS UNIQUE",
             "CREATE INDEX knowai_entity_tenant_idx IF NOT EXISTS FOR (e:Entity) ON (e.tenant_id, e.entity_id)",
             "CREATE INDEX knowai_chunk_doc_idx IF NOT EXISTS FOR (c:Chunk) ON (c.tenant_id, c.doc_id)",
             "CREATE INDEX knowai_ontology_term_tenant_idx IF NOT EXISTS FOR (o:OntologyTerm) ON (o.tenant_id, o.entity_id)",
+            "CREATE INDEX knowai_kb_tenant_idx IF NOT EXISTS FOR (k:KnowledgeBase) ON (k.tenant_id, k.kb_id)",
+            "CREATE INDEX knowai_memory_tenant_user_idx IF NOT EXISTS FOR (m:Memory) ON (m.tenant_id, m.user_id, m.memory_id)",
+            "CREATE INDEX knowai_skill_tenant_idx IF NOT EXISTS FOR (s:Skill) ON (s.tenant_id, s.skill_id)",
         ]
         for stmt in statements:
             self._run(stmt)
@@ -216,6 +235,388 @@ class Neo4jGraphStore(GraphStore):
             )
         return terms
 
+    def upsert_kb(self, kb: KnowledgeBase) -> None:
+        uid = _kb_uid(kb.tenant_id, kb.kb_id)
+        self._run(
+            """
+            MERGE (k:KnowledgeBase {uid: $uid})
+            ON CREATE SET
+                k.tenant_id = $tenant_id,
+                k.kb_id = $kb_id,
+                k.name = $name,
+                k.description = $description,
+                k.default_acl_scopes = $default_acl_scopes,
+                k.source_tags = $source_tags,
+                k.created_at = $created_at,
+                k.updated_at = $updated_at,
+                k.status = $status
+            ON MATCH SET
+                k.name = $name,
+                k.description = $description,
+                k.default_acl_scopes = $default_acl_scopes,
+                k.source_tags = $source_tags,
+                k.updated_at = $updated_at,
+                k.status = $status
+            """,
+            {
+                "uid": uid,
+                "tenant_id": kb.tenant_id,
+                "kb_id": kb.kb_id,
+                "name": kb.name,
+                "description": kb.description,
+                "default_acl_scopes": list(kb.default_acl_scopes),
+                "source_tags": list(kb.source_tags),
+                "created_at": kb.created_at,
+                "updated_at": kb.updated_at,
+                "status": kb.status,
+            },
+        )
+
+    def delete_kb(self, tenant_id: str, kb_id: str) -> None:
+        uid = _kb_uid(tenant_id, kb_id)
+        self._run(
+            """
+            MATCH (k:KnowledgeBase {uid: $uid})
+            DETACH DELETE k
+            """,
+            {"uid": uid},
+        )
+
+    def list_kbs(self, tenant_id: str | None = None) -> list[KnowledgeBase]:
+        if tenant_id:
+            rows = self._run(
+                """
+                MATCH (k:KnowledgeBase {tenant_id: $tenant_id})
+                RETURN k.tenant_id AS tenant_id, k.kb_id AS kb_id, k.name AS name,
+                       coalesce(k.description, '') AS description,
+                       coalesce(k.default_acl_scopes, ['public']) AS default_acl_scopes,
+                       coalesce(k.source_tags, []) AS source_tags,
+                       coalesce(k.created_at, '') AS created_at,
+                       coalesce(k.updated_at, '') AS updated_at,
+                       coalesce(k.status, 'active') AS status
+                ORDER BY k.tenant_id, k.kb_id
+                """,
+                {"tenant_id": tenant_id},
+            )
+        else:
+            rows = self._run(
+                """
+                MATCH (k:KnowledgeBase)
+                RETURN k.tenant_id AS tenant_id, k.kb_id AS kb_id, k.name AS name,
+                       coalesce(k.description, '') AS description,
+                       coalesce(k.default_acl_scopes, ['public']) AS default_acl_scopes,
+                       coalesce(k.source_tags, []) AS source_tags,
+                       coalesce(k.created_at, '') AS created_at,
+                       coalesce(k.updated_at, '') AS updated_at,
+                       coalesce(k.status, 'active') AS status
+                ORDER BY k.tenant_id, k.kb_id
+                """
+            )
+        out: list[KnowledgeBase] = []
+        for row in rows:
+            tid = str(row.get("tenant_id") or "").strip()
+            kid = str(row.get("kb_id") or "").strip()
+            if not tid or not kid:
+                continue
+            out.append(
+                KnowledgeBase(
+                    kb_id=kid,
+                    tenant_id=tid,
+                    name=str(row.get("name") or kid),
+                    description=str(row.get("description") or ""),
+                    default_acl_scopes=[str(s) for s in (row.get("default_acl_scopes") or ["public"])],
+                    source_tags=[str(t) for t in (row.get("source_tags") or [])],
+                    created_at=str(row.get("created_at") or ""),
+                    updated_at=str(row.get("updated_at") or ""),
+                    status=str(row.get("status") or "active"),
+                )
+            )
+        return out
+
+    def upsert_memory(self, item: dict[str, Any]) -> None:
+        tid = str(item.get("tenant_id") or "").strip()
+        uid = str(item.get("user_id") or "").strip()
+        mid = str(item.get("memory_id") or "").strip()
+        if not tid or not uid or not mid:
+            return
+        muid = _memory_uid(tid, uid, mid)
+        meta_json = json.dumps(dict(item.get("metadata") or {}), ensure_ascii=False)
+        self._run(
+            """
+            MERGE (m:Memory {uid: $uid})
+            SET
+                m.tenant_id = $tenant_id,
+                m.user_id = $user_id,
+                m.memory_id = $memory_id,
+                m.agent_id = $agent_id,
+                m.session_id = $session_id,
+                m.memory_type = $memory_type,
+                m.memory_key = $memory_key,
+                m.content = $content,
+                m.summary = $summary,
+                m.content_hash = $content_hash,
+                m.importance = $importance,
+                m.ttl_seconds = $ttl_seconds,
+                m.expires_at = $expires_at,
+                m.status = $status,
+                m.superseded_by = $superseded_by,
+                m.created_at = $created_at,
+                m.updated_at = $updated_at,
+                m.metadata_json = $metadata_json
+            """,
+            {
+                "uid": muid,
+                "tenant_id": tid,
+                "user_id": uid,
+                "memory_id": mid,
+                "agent_id": str(item.get("agent_id") or "default-agent"),
+                "session_id": item.get("session_id"),
+                "memory_type": str(item.get("memory_type") or "episodic"),
+                "memory_key": item.get("memory_key"),
+                "content": str(item.get("content") or ""),
+                "summary": str(item.get("summary") or ""),
+                "content_hash": str(item.get("content_hash") or ""),
+                "importance": float(item.get("importance", 0.5)),
+                "ttl_seconds": item.get("ttl_seconds"),
+                "expires_at": item.get("expires_at"),
+                "status": str(item.get("status") or "active"),
+                "superseded_by": item.get("superseded_by"),
+                "created_at": str(item.get("created_at") or ""),
+                "updated_at": str(item.get("updated_at") or ""),
+                "metadata_json": meta_json,
+            },
+        )
+
+    def link_memory_supersedes(self, tenant_id: str, user_id: str, newer_memory_id: str, older_memory_id: str) -> None:
+        if not tenant_id or not user_id or not newer_memory_id or not older_memory_id:
+            return
+        self._run(
+            """
+            MATCH (n:Memory {uid: $newer_uid})
+            MATCH (o:Memory {uid: $older_uid})
+            MERGE (n)-[r:SUPERSEDES {tenant_id: $tenant_id, user_id: $user_id}]->(o)
+            """,
+            {
+                "newer_uid": _memory_uid(tenant_id, user_id, newer_memory_id),
+                "older_uid": _memory_uid(tenant_id, user_id, older_memory_id),
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+            },
+        )
+
+    def delete_memory(self, tenant_id: str, user_id: str, memory_id: str) -> None:
+        muid = _memory_uid(tenant_id, user_id, memory_id)
+        self._run(
+            """
+            MATCH (m:Memory {uid: $uid})
+            DETACH DELETE m
+            """,
+            {"uid": muid},
+        )
+
+    def list_memories(self, tenant_id: str | None = None, user_id: str | None = None) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: dict[str, Any] = {}
+        if tenant_id:
+            clauses.append("m.tenant_id = $tenant_id")
+            params["tenant_id"] = tenant_id
+        if user_id:
+            clauses.append("m.user_id = $user_id")
+            params["user_id"] = user_id
+        where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._run(
+            f"""
+            MATCH (m:Memory)
+            {where_clause}
+            RETURN m.memory_id AS memory_id, m.tenant_id AS tenant_id, m.user_id AS user_id,
+                   coalesce(m.agent_id, 'default-agent') AS agent_id,
+                   m.session_id AS session_id,
+                   coalesce(m.memory_type, 'episodic') AS memory_type,
+                   m.memory_key AS memory_key,
+                   coalesce(m.content, '') AS content,
+                   coalesce(m.summary, '') AS summary,
+                   coalesce(m.content_hash, '') AS content_hash,
+                   coalesce(m.importance, 0.5) AS importance,
+                   m.ttl_seconds AS ttl_seconds,
+                   m.expires_at AS expires_at,
+                   coalesce(m.status, 'active') AS status,
+                   m.superseded_by AS superseded_by,
+                   coalesce(m.created_at, '') AS created_at,
+                   coalesce(m.updated_at, '') AS updated_at,
+                   coalesce(m.metadata_json, '{{}}') AS metadata_json
+            ORDER BY m.tenant_id, m.user_id, m.memory_id
+            """,
+            params,
+        )
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            mid = str(row.get("memory_id") or "").strip()
+            tid = str(row.get("tenant_id") or "").strip()
+            uid = str(row.get("user_id") or "").strip()
+            if not mid or not tid or not uid:
+                continue
+            raw_meta = row.get("metadata_json") or "{}"
+            try:
+                meta = json.loads(raw_meta) if isinstance(raw_meta, str) else dict(raw_meta or {})
+            except json.JSONDecodeError:
+                meta = {}
+            out.append(
+                {
+                    "memory_id": mid,
+                    "tenant_id": tid,
+                    "user_id": uid,
+                    "agent_id": str(row.get("agent_id") or "default-agent"),
+                    "session_id": row.get("session_id"),
+                    "memory_type": str(row.get("memory_type") or "episodic"),
+                    "memory_key": row.get("memory_key"),
+                    "content": str(row.get("content") or ""),
+                    "summary": str(row.get("summary") or ""),
+                    "content_hash": str(row.get("content_hash") or ""),
+                    "importance": float(row.get("importance", 0.5)),
+                    "ttl_seconds": row.get("ttl_seconds"),
+                    "expires_at": row.get("expires_at"),
+                    "status": str(row.get("status") or "active"),
+                    "superseded_by": row.get("superseded_by"),
+                    "created_at": str(row.get("created_at") or ""),
+                    "updated_at": str(row.get("updated_at") or ""),
+                    "metadata": meta,
+                }
+            )
+        return out
+
+    def upsert_skill(self, item: dict[str, Any]) -> None:
+        tid = str(item.get("tenant_id") or "").strip()
+        sid = str(item.get("skill_id") or "").strip()
+        if not tid or not sid:
+            return
+        suid = _skill_uid(tid, sid)
+        self._run(
+            """
+            MERGE (s:Skill {uid: $uid})
+            SET
+                s.tenant_id = $tenant_id,
+                s.skill_id = $skill_id,
+                s.name = $name,
+                s.description = $description,
+                s.triggers = $triggers,
+                s.tags = $tags,
+                s.input_schema_json = $input_schema_json,
+                s.instructions = $instructions,
+                s.version = $version,
+                s.acl_scopes = $acl_scopes,
+                s.status = $status,
+                s.content_hash = $content_hash,
+                s.created_at = $created_at,
+                s.updated_at = $updated_at,
+                s.metadata_json = $metadata_json
+            """,
+            {
+                "uid": suid,
+                "tenant_id": tid,
+                "skill_id": sid,
+                "name": str(item.get("name") or sid),
+                "description": str(item.get("description") or ""),
+                "triggers": [str(t) for t in (item.get("triggers") or [])],
+                "tags": [str(t) for t in (item.get("tags") or [])],
+                "input_schema_json": json.dumps(dict(item.get("input_schema") or {}), ensure_ascii=False),
+                "instructions": str(item.get("instructions") or ""),
+                "version": str(item.get("version") or "1.0.0"),
+                "acl_scopes": [str(sc) for sc in (item.get("acl_scopes") or ["public"])],
+                "status": str(item.get("status") or "active"),
+                "content_hash": str(item.get("content_hash") or ""),
+                "created_at": str(item.get("created_at") or ""),
+                "updated_at": str(item.get("updated_at") or ""),
+                "metadata_json": json.dumps(dict(item.get("metadata") or {}), ensure_ascii=False),
+            },
+        )
+
+    def delete_skill(self, tenant_id: str, skill_id: str) -> None:
+        suid = _skill_uid(tenant_id, skill_id)
+        self._run(
+            """
+            MATCH (s:Skill {uid: $uid})
+            DETACH DELETE s
+            """,
+            {"uid": suid},
+        )
+
+    def list_skills(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        if tenant_id:
+            rows = self._run(
+                """
+                MATCH (s:Skill {tenant_id: $tenant_id})
+                RETURN s.tenant_id AS tenant_id, s.skill_id AS skill_id, s.name AS name,
+                       coalesce(s.description, '') AS description,
+                       coalesce(s.triggers, []) AS triggers,
+                       coalesce(s.tags, []) AS tags,
+                       coalesce(s.input_schema_json, '{}') AS input_schema_json,
+                       coalesce(s.instructions, '') AS instructions,
+                       coalesce(s.version, '1.0.0') AS version,
+                       coalesce(s.acl_scopes, ['public']) AS acl_scopes,
+                       coalesce(s.status, 'active') AS status,
+                       coalesce(s.content_hash, '') AS content_hash,
+                       coalesce(s.created_at, '') AS created_at,
+                       coalesce(s.updated_at, '') AS updated_at,
+                       coalesce(s.metadata_json, '{}') AS metadata_json
+                ORDER BY s.tenant_id, s.skill_id
+                """,
+                {"tenant_id": tenant_id},
+            )
+        else:
+            rows = self._run(
+                """
+                MATCH (s:Skill)
+                RETURN s.tenant_id AS tenant_id, s.skill_id AS skill_id, s.name AS name,
+                       coalesce(s.description, '') AS description,
+                       coalesce(s.triggers, []) AS triggers,
+                       coalesce(s.tags, []) AS tags,
+                       coalesce(s.input_schema_json, '{}') AS input_schema_json,
+                       coalesce(s.instructions, '') AS instructions,
+                       coalesce(s.version, '1.0.0') AS version,
+                       coalesce(s.acl_scopes, ['public']) AS acl_scopes,
+                       coalesce(s.status, 'active') AS status,
+                       coalesce(s.content_hash, '') AS content_hash,
+                       coalesce(s.created_at, '') AS created_at,
+                       coalesce(s.updated_at, '') AS updated_at,
+                       coalesce(s.metadata_json, '{}') AS metadata_json
+                ORDER BY s.tenant_id, s.skill_id
+                """
+            )
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            tid = str(row.get("tenant_id") or "").strip()
+            sid = str(row.get("skill_id") or "").strip()
+            if not tid or not sid:
+                continue
+            try:
+                input_schema = json.loads(row.get("input_schema_json") or "{}")
+            except (json.JSONDecodeError, TypeError):
+                input_schema = {}
+            try:
+                metadata = json.loads(row.get("metadata_json") or "{}")
+            except (json.JSONDecodeError, TypeError):
+                metadata = {}
+            out.append(
+                {
+                    "tenant_id": tid,
+                    "skill_id": sid,
+                    "name": str(row.get("name") or sid),
+                    "description": str(row.get("description") or ""),
+                    "triggers": [str(t) for t in (row.get("triggers") or [])],
+                    "tags": [str(t) for t in (row.get("tags") or [])],
+                    "input_schema": input_schema if isinstance(input_schema, dict) else {},
+                    "instructions": str(row.get("instructions") or ""),
+                    "version": str(row.get("version") or "1.0.0"),
+                    "acl_scopes": [str(sc) for sc in (row.get("acl_scopes") or ["public"])],
+                    "status": str(row.get("status") or "active"),
+                    "content_hash": str(row.get("content_hash") or ""),
+                    "created_at": str(row.get("created_at") or ""),
+                    "updated_at": str(row.get("updated_at") or ""),
+                    "metadata": metadata if isinstance(metadata, dict) else {},
+                }
+            )
+        return out
+
     def upsert_entity(self, node: EntityNode) -> None:
         uid = _entity_uid(node.tenant_id, node.entity_id)
         aliases = sorted({a.strip() for a in node.aliases if a and a.strip()})
@@ -274,13 +675,20 @@ class Neo4jGraphStore(GraphStore):
             },
         )
 
-    def link_chunk_entities(self, tenant_id: str, doc_id: str, chunk_id: str, entity_ids: list[str]) -> None:
+    def link_chunk_entities(
+        self,
+        tenant_id: str,
+        doc_id: str,
+        chunk_id: str,
+        entity_ids: list[str],
+        kb_id: str = DEFAULT_KB_ID,
+    ) -> None:
         cuid = _chunk_uid(tenant_id, chunk_id)
         entity_uids = [_entity_uid(tenant_id, eid) for eid in dict.fromkeys(entity_ids) if eid]
         self._run(
             """
             MERGE (c:Chunk {uid: $cuid})
-            SET c.tenant_id = $tenant_id, c.doc_id = $doc_id, c.chunk_id = $chunk_id
+            SET c.tenant_id = $tenant_id, c.doc_id = $doc_id, c.chunk_id = $chunk_id, c.kb_id = $kb_id
             WITH c
             OPTIONAL MATCH (c)-[old:MENTIONS]->()
             DELETE old
@@ -294,6 +702,7 @@ class Neo4jGraphStore(GraphStore):
                 "tenant_id": tenant_id,
                 "doc_id": doc_id,
                 "chunk_id": chunk_id,
+                "kb_id": kb_id or DEFAULT_KB_ID,
                 "entity_uids": entity_uids,
             },
         )

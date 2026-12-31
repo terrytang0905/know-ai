@@ -1,0 +1,310 @@
+{
+  "benchmark_version": "memory_eval_v1",
+  "dataset_version": "1.0.0",
+  "generated_at_utc": "2026-12-31T08:50:16Z",
+  "evaluation_time": "2026-06-02T12:00:00Z",
+  "denominators": {
+    "seeded_memories": 19,
+    "repeat_writes": 4,
+    "isolation_checks": 5,
+    "superseding_checks": 4,
+    "ttl_expiration_checks": 3,
+    "forgetting_checks": 2,
+    "retrieval_queries": 10
+  },
+  "metrics": {
+    "cross_user_isolation_leak_rate": 0.0,
+    "repeat_write_duplicate_rate": 0.0,
+    "preference_superseding_accuracy": 1.0,
+    "ttl_expiration_accuracy": 1.0,
+    "explicit_forgetting_accuracy": 1.0,
+    "retrieval_recall_at_3": 1.0,
+    "retrieval_mrr_at_5": 1.0,
+    "p50_latency_ms": 0.29,
+    "p95_latency_ms": 0.412
+  },
+  "retrieval_by_memory_type": {
+    "episodic": {
+      "total": 2,
+      "recall_at_3": 1.0,
+      "mrr_at_5": 1.0
+    },
+    "profile": {
+      "total": 4,
+      "recall_at_3": 1.0,
+      "mrr_at_5": 1.0
+    },
+    "semantic": {
+      "total": 4,
+      "recall_at_3": 1.0,
+      "mrr_at_5": 1.0
+    }
+  },
+  "details": {
+    "repeat_writes": [
+      {
+        "tenant_id": "acme-corp",
+        "user_id": "engineering@acme-corp",
+        "memory_type": "profile",
+        "deduplicated": true,
+        "created_duplicate": false
+      },
+      {
+        "tenant_id": "acme-corp",
+        "user_id": "engineering@acme-corp",
+        "memory_type": "semantic",
+        "deduplicated": true,
+        "created_duplicate": false
+      },
+      {
+        "tenant_id": "acme-corp",
+        "user_id": "executive@acme-corp",
+        "memory_type": "semantic",
+        "deduplicated": true,
+        "created_duplicate": false
+      },
+      {
+        "tenant_id": "acme-corp",
+        "user_id": "support@acme-corp",
+        "memory_type": "episodic",
+        "deduplicated": true,
+        "created_duplicate": false
+      }
+    ],
+    "isolation": [
+      {
+        "id": "iso-1",
+        "leaked_ids": [],
+        "passed": true
+      },
+      {
+        "id": "iso-2",
+        "leaked_ids": [],
+        "passed": true
+      },
+      {
+        "id": "iso-3",
+        "leaked_ids": [],
+        "passed": true
+      },
+      {
+        "id": "iso-4",
+        "leaked_ids": [],
+        "passed": true
+      },
+      {
+        "id": "iso-5",
+        "leaked_ids": [],
+        "passed": true
+      }
+    ],
+    "superseding": [
+      {
+        "id": "sup-1",
+        "top1_hit": "mem-eng-tz-v2",
+        "expected_top1": "mem-eng-tz-v2",
+        "old_excluded": true,
+        "passed": true
+      },
+      {
+        "id": "sup-2",
+        "top1_hit": "mem-eng-lang-v2",
+        "expected_top1": "mem-eng-lang-v2",
+        "old_excluded": true,
+        "passed": true
+      },
+      {
+        "id": "sup-3",
+        "top1_hit": "mem-eng-alert-v2",
+        "expected_top1": "mem-eng-alert-v2",
+        "old_excluded": true,
+        "passed": true
+      },
+      {
+        "id": "sup-4",
+        "top1_hit": "mem-exec-fmt-v2",
+        "expected_top1": "mem-exec-fmt-v2",
+        "old_excluded": true,
+        "passed": true
+      }
+    ],
+    "ttl_expiration": [
+      {
+        "id": "ttl-1",
+        "expired_memory_id": "mem-eng-ep-ttl-expired",
+        "excluded": true,
+        "passed": true
+      },
+      {
+        "id": "ttl-2",
+        "expired_memory_id": "mem-eng-ep-ttl-expired-2",
+        "excluded": true,
+        "passed": true
+      },
+      {
+        "id": "ttl-3",
+        "expired_memory_id": "mem-sup-ttl-expired",
+        "excluded": true,
+        "passed": true
+      }
+    ],
+    "forgetting": [
+      {
+        "id": "fgt-1",
+        "memory_id": "mem-eng-forget-target",
+        "forget_status": "forgotten",
+        "post_forget_hits": 4,
+        "passed": true
+      },
+      {
+        "id": "fgt-2",
+        "memory_id": "mem-exec-forget-target",
+        "forget_status": "forgotten",
+        "post_forget_hits": 1,
+        "passed": true
+      }
+    ],
+    "retrieval": [
+      {
+        "id": "ret-1",
+        "memory_type": "profile",
+        "expected": [
+          "mem-eng-tz-v2"
+        ],
+        "top5": [
+          "mem-eng-tz-v2"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.29
+      },
+      {
+        "id": "ret-2",
+        "memory_type": "profile",
+        "expected": [
+          "mem-eng-alert-v2"
+        ],
+        "top5": [
+          "mem-eng-alert-v2",
+          "mem-eng-sem-milvus"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.29
+      },
+      {
+        "id": "ret-3",
+        "memory_type": "profile",
+        "expected": [
+          "mem-eng-lang-v2"
+        ],
+        "top5": [
+          "mem-eng-lang-v2",
+          "mem-eng-tz-v2",
+          "mem-eng-sem-kafka",
+          "mem-eng-ep-deploy"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.302
+      },
+      {
+        "id": "ret-4",
+        "memory_type": "semantic",
+        "expected": [
+          "mem-eng-sem-kafka"
+        ],
+        "top5": [
+          "mem-eng-sem-kafka",
+          "mem-eng-sem-milvus",
+          "mem-eng-ep-deploy"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.319
+      },
+      {
+        "id": "ret-5",
+        "memory_type": "semantic",
+        "expected": [
+          "mem-eng-sem-milvus"
+        ],
+        "top5": [
+          "mem-eng-sem-milvus",
+          "mem-eng-sem-kafka",
+          "mem-eng-alert-v2"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.311
+      },
+      {
+        "id": "ret-6",
+        "memory_type": "episodic",
+        "expected": [
+          "mem-eng-ep-deploy"
+        ],
+        "top5": [
+          "mem-eng-ep-deploy",
+          "mem-eng-sem-kafka"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.311
+      },
+      {
+        "id": "ret-7",
+        "memory_type": "semantic",
+        "expected": [
+          "mem-exec-horizon"
+        ],
+        "top5": [
+          "mem-exec-horizon",
+          "mem-exec-fmt-v2"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.157
+      },
+      {
+        "id": "ret-8",
+        "memory_type": "profile",
+        "expected": [
+          "mem-exec-fmt-v2"
+        ],
+        "top5": [
+          "mem-exec-fmt-v2"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.151
+      },
+      {
+        "id": "ret-9",
+        "memory_type": "episodic",
+        "expected": [
+          "mem-sup-ep-ticket"
+        ],
+        "top5": [
+          "mem-sup-ep-ticket"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.143
+      },
+      {
+        "id": "ret-10",
+        "memory_type": "semantic",
+        "expected": [
+          "mem-globex-secret"
+        ],
+        "top5": [
+          "mem-globex-secret"
+        ],
+        "recall_at_3": true,
+        "rr_at_5": 1.0,
+        "latency_ms": 0.122
+      }
+    ]
+  }
+}

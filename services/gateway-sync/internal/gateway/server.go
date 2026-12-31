@@ -1,15 +1,27 @@
 package gateway
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"know-ai/gateway-sync/internal/model"
 	syncengine "know-ai/gateway-sync/internal/sync"
+)
+
+const maxUploadBytes = 4 << 20 // 4 MiB per uploaded document
+
+var (
+	validKBIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+	nonSlugCharPattern = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 )
 
 // Server exposes Know AI's Go HTTP Gateway & Incremental Sync endpoints.
@@ -87,6 +99,13 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 	s.mux.HandleFunc("/v1/corpus/overview", s.handleOverview)
 	s.mux.HandleFunc("/v1/corpus/samples", s.handleCorpusSamples)
 	s.mux.HandleFunc("/v1/eval/ablations", s.handleAblations)
+	s.mux.HandleFunc("/v1/kbs", s.handleKBs)
+	s.mux.HandleFunc("/v1/kbs/", s.handleKBSubroutes)
+	s.mux.HandleFunc("/v1/memories", s.handleMemories)
+	s.mux.HandleFunc("/v1/memories/", s.handleMemorySubroutes)
+	s.mux.HandleFunc("/v1/skills", s.handleSkills)
+	s.mux.HandleFunc("/v1/skills/", s.handleSkillSubroutes)
+	s.mux.HandleFunc("/v1/context/assemble", s.handleContextAssemble)
 	return s
 }
 
@@ -164,8 +183,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.isAllowedOrigin(origin) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tenant-ID, Authorization")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tenant-ID, X-User-ID, Authorization")
 	}
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -260,8 +279,10 @@ func (s *Server) handleDevToken(w http.ResponseWriter, r *http.Request) {
 		"token":      tok,
 		"token_type": "Bearer",
 		"persona":    strings.ToLower(strings.TrimSpace(body.Persona)),
+		"sub":        claims.Sub,
 		"expires_in": int(ttl.Seconds()),
 		"claims":     claims,
+		"principal":  claims.Principal(),
 	})
 }
 
@@ -272,15 +293,17 @@ type ingestPayload struct {
 	Document  *model.DocumentEnvelope  `json:"document,omitempty"`
 	Documents []model.DocumentEnvelope `json:"documents,omitempty"`
 	// Also accept top-level DocumentEnvelope fields directly
-	DocFamily   string         `json:"doc_family,omitempty"`
-	Source      string         `json:"source,omitempty"`
-	ACLScopes   []string       `json:"acl_scopes,omitempty"`
-	Version     string         `json:"version,omitempty"`
-	EffectiveAt string         `json:"effective_at,omitempty"`
-	ExpiresAt   *string        `json:"expires_at,omitempty"`
-	ContentHash string         `json:"content_hash,omitempty"`
-	RawContent  string         `json:"raw_content,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
+	DocFamily    string         `json:"doc_family,omitempty"`
+	Source       string         `json:"source,omitempty"`
+	KBID         string         `json:"kb_id,omitempty"`
+	SourceFormat string         `json:"source_format,omitempty"`
+	ACLScopes    []string       `json:"acl_scopes,omitempty"`
+	Version      string         `json:"version,omitempty"`
+	EffectiveAt  string         `json:"effective_at,omitempty"`
+	ExpiresAt    *string        `json:"expires_at,omitempty"`
+	ContentHash  string         `json:"content_hash,omitempty"`
+	RawContent   string         `json:"raw_content,omitempty"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -345,17 +368,19 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		docs = []model.DocumentEnvelope{*payload.Document}
 	case payload.DocID != "":
 		docs = []model.DocumentEnvelope{{
-			DocID:       payload.DocID,
-			DocFamily:   payload.DocFamily,
-			Source:      payload.Source,
-			TenantID:    payload.TenantID,
-			ACLScopes:   payload.ACLScopes,
-			Version:     payload.Version,
-			EffectiveAt: payload.EffectiveAt,
-			ExpiresAt:   payload.ExpiresAt,
-			ContentHash: payload.ContentHash,
-			RawContent:  payload.RawContent,
-			Metadata:    payload.Metadata,
+			DocID:        payload.DocID,
+			DocFamily:    payload.DocFamily,
+			Source:       payload.Source,
+			TenantID:     payload.TenantID,
+			KBID:         payload.KBID,
+			SourceFormat: payload.SourceFormat,
+			ACLScopes:    payload.ACLScopes,
+			Version:      payload.Version,
+			EffectiveAt:  payload.EffectiveAt,
+			ExpiresAt:    payload.ExpiresAt,
+			ContentHash:  payload.ContentHash,
+			RawContent:   payload.RawContent,
+			Metadata:     payload.Metadata,
 		}}
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "document envelope(s) or DELETE op required"})
@@ -695,6 +720,898 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, result)
+}
+
+func engineErrStatus(err error) int {
+	if errors.Is(err, ErrUpstreamTimeout) {
+		return http.StatusGatewayTimeout
+	}
+	var httpErr *EngineHTTPError
+	if errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500 {
+		return httpErr.StatusCode
+	}
+	return http.StatusBadGateway
+}
+
+func canonicalUploadFormat(filename, formatHint string) (string, error) {
+	raw := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(formatHint), "."))
+	if raw == "" && strings.TrimSpace(filename) != "" {
+		raw = strings.ToLower(strings.TrimPrefix(filepath.Ext(strings.TrimSpace(filename)), "."))
+	}
+	switch raw {
+	case "md", "markdown":
+		return "md", nil
+	case "txt":
+		return "txt", nil
+	case "csv":
+		return "csv", nil
+	case "json":
+		return "json", nil
+	case "":
+		return "", errors.New("document format is required (.md, .txt, .csv, .json)")
+	default:
+		return "", errors.New("unsupported document format: " + raw + " (supported: md, txt, csv, json)")
+	}
+}
+
+func sanitizeDocSlug(kbID, filename string) string {
+	base := strings.TrimSpace(filepath.Base(filename))
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	stem = strings.ToLower(strings.Trim(nonSlugCharPattern.ReplaceAllString(stem, "-"), "-._"))
+	if stem == "" {
+		stem = "doc"
+	}
+	if len(stem) > 48 {
+		stem = stem[:48]
+	}
+	return kbID + "-" + stem
+}
+
+func (s *Server) resolveTenant(r *http.Request, claims *JWTClaims, explicitTenant string) (string, bool, string) {
+	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
+	if claims != nil {
+		headerTenant = claims.TenantID
+	}
+	reqTenant := strings.TrimSpace(explicitTenant)
+	if headerTenant != "" && reqTenant != "" && headerTenant != reqTenant {
+		return "", false, "cross-tenant operation forbidden"
+	}
+	if reqTenant == "" {
+		reqTenant = headerTenant
+	}
+	return reqTenant, true, ""
+}
+
+func (s *Server) handleKBs(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	kbClient, ok := s.engine.(EngineKBClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support knowledge bases"})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, r.URL.Query().Get("tenant_id"))
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		res, err := kbClient.ListKBs(r.Context(), tenantID)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	case http.MethodPost:
+		if !s.requireRoles(w, claims, "admin", "sync") {
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, rawTenant)
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		if tenantID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+			return
+		}
+		body["tenant_id"] = tenantID
+		rawKB, _ := body["kb_id"].(string)
+		rawKB = strings.TrimSpace(rawKB)
+		if rawKB != "" && !validKBIDPattern.MatchString(rawKB) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid kb_id format"})
+			return
+		}
+		res, err := kbClient.UpsertKB(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleKBSubroutes(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	trimmed := strings.TrimPrefix(r.URL.Path, "/v1/kbs/")
+	trimmed = strings.Trim(trimmed, "/")
+	if trimmed == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "kb_id is required"})
+		return
+	}
+	parts := strings.Split(trimmed, "/")
+	kbID, err := url.PathUnescape(parts[0])
+	if err != nil || !validKBIDPattern.MatchString(kbID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid kb_id"})
+		return
+	}
+
+	// DELETE /v1/kbs/{kb_id}
+	if len(parts) == 1 {
+		if r.Method != http.MethodDelete {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		if !s.requireRoles(w, claims, "admin", "sync") {
+			return
+		}
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, r.URL.Query().Get("tenant_id"))
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		if tenantID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+			return
+		}
+		if kbID == "default" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot delete the default knowledge base"})
+			return
+		}
+		kbClient, ok := s.engine.(EngineKBClient)
+		if !ok {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support knowledge bases"})
+			return
+		}
+		res, err := kbClient.DeleteKB(r.Context(), tenantID, kbID)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		// Keep Gateway IndexState & dedup store consistent with cascade-deleted KB docs
+		if rawIDs, ok := res["deleted_doc_ids"].([]any); ok {
+			for _, item := range rawIDs {
+				if did, ok := item.(string); ok && strings.TrimSpace(did) != "" {
+					s.state.Delete(tenantID, did)
+					s.bus.ClearDedupForDoc(tenantID, did)
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	// GET /v1/kbs/{kb_id}/documents
+	if len(parts) == 2 && parts[1] == "documents" {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, r.URL.Query().Get("tenant_id"))
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		kbClient, ok := s.engine.(EngineKBClient)
+		if !ok {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support knowledge bases"})
+			return
+		}
+		statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+		res, err := kbClient.ListKBDocuments(r.Context(), tenantID, kbID, statusFilter)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	// POST /v1/kbs/{kb_id}/documents/upload
+	if len(parts) == 3 && parts[1] == "documents" && parts[2] == "upload" {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		if !s.requireRoles(w, claims, "admin", "sync") {
+			return
+		}
+		s.handleKBDocumentUpload(w, r, claims, kbID)
+		return
+	}
+
+	// DELETE /v1/kbs/{kb_id}/documents/{doc_id}
+	if len(parts) == 3 && parts[1] == "documents" {
+		if r.Method != http.MethodDelete {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		if !s.requireRoles(w, claims, "admin", "sync") {
+			return
+		}
+		docID, err := url.PathUnescape(parts[2])
+		docID = strings.TrimSpace(docID)
+		if err != nil || docID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid doc_id"})
+			return
+		}
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, r.URL.Query().Get("tenant_id"))
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		if tenantID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+			return
+		}
+		pub, applied, err := s.reconciler.IngestDelete(r.Context(), tenantID, docID)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"op":        model.OpDelete,
+			"kb_id":     kbID,
+			"doc_id":    docID,
+			"tenant_id": tenantID,
+			"published": pub,
+			"applied":   applied,
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown knowledge base route"})
+}
+
+type uploadDocPayload struct {
+	TenantID      string         `json:"tenant_id,omitempty"`
+	Filename      string         `json:"filename,omitempty"`
+	Content       string         `json:"content,omitempty"`
+	ContentBase64 string         `json:"content_base64,omitempty"`
+	Format        string         `json:"format,omitempty"`
+	DocID         string         `json:"doc_id,omitempty"`
+	DocFamily     string         `json:"doc_family,omitempty"`
+	Version       string         `json:"version,omitempty"`
+	ACLScopes     []string       `json:"acl_scopes,omitempty"`
+	EffectiveAt   string         `json:"effective_at,omitempty"`
+	ExpiresAt     *string        `json:"expires_at,omitempty"`
+	Source        string         `json:"source,omitempty"`
+	Metadata      map[string]any `json:"metadata,omitempty"`
+}
+
+func (s *Server) handleKBDocumentUpload(w http.ResponseWriter, r *http.Request, claims *JWTClaims, kbID string) {
+	var req uploadDocPayload
+	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+512<<10)
+		if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart upload: " + err.Error()})
+			return
+		}
+		req.TenantID = strings.TrimSpace(r.FormValue("tenant_id"))
+		req.Filename = strings.TrimSpace(r.FormValue("filename"))
+		req.Format = strings.TrimSpace(r.FormValue("format"))
+		req.DocID = strings.TrimSpace(r.FormValue("doc_id"))
+		req.DocFamily = strings.TrimSpace(r.FormValue("doc_family"))
+		req.Version = strings.TrimSpace(r.FormValue("version"))
+		req.EffectiveAt = strings.TrimSpace(r.FormValue("effective_at"))
+		req.Source = strings.TrimSpace(r.FormValue("source"))
+		if exp := strings.TrimSpace(r.FormValue("expires_at")); exp != "" {
+			req.ExpiresAt = &exp
+		}
+		if rawScopes := strings.TrimSpace(r.FormValue("acl_scopes")); rawScopes != "" {
+			for _, sc := range strings.Split(rawScopes, ",") {
+				if trimmed := strings.TrimSpace(sc); trimmed != "" {
+					req.ACLScopes = append(req.ACLScopes, trimmed)
+				}
+			}
+		}
+		file, header, err := r.FormFile("file")
+		if err == nil {
+			defer file.Close()
+			if req.Filename == "" && header != nil {
+				req.Filename = header.Filename
+			}
+			rawBytes, readErr := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+			if readErr != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed reading uploaded file: " + readErr.Error()})
+				return
+			}
+			if len(rawBytes) > maxUploadBytes {
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "uploaded file exceeds 4 MiB limit"})
+				return
+			}
+			req.Content = string(rawBytes)
+		} else {
+			req.Content = r.FormValue("content")
+		}
+	} else {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxUploadBytes+512<<10)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		if req.Content == "" && strings.TrimSpace(req.ContentBase64) != "" {
+			decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ContentBase64))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid content_base64: " + err.Error()})
+				return
+			}
+			req.Content = string(decoded)
+		}
+	}
+
+	if len(req.Content) > maxUploadBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "uploaded content exceeds 4 MiB limit"})
+		return
+	}
+	if strings.TrimSpace(req.Content) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "document content must not be empty"})
+		return
+	}
+
+	tenantID, allowed, errMsg := s.resolveTenant(r, claims, req.TenantID)
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+		return
+	}
+	if tenantID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+		return
+	}
+
+	canonFmt, err := canonicalUploadFormat(req.Filename, req.Format)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if canonFmt == "json" {
+		var js any
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(req.Content, "\xef\xbb\xbf")), &js); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON document: " + err.Error()})
+			return
+		}
+	}
+
+	filename := strings.TrimSpace(req.Filename)
+	if filename == "" {
+		if strings.TrimSpace(req.DocID) != "" {
+			filename = strings.TrimSpace(req.DocID) + "." + canonFmt
+		} else {
+			filename = "upload." + canonFmt
+		}
+	}
+	docID := strings.TrimSpace(req.DocID)
+	if docID == "" {
+		docID = sanitizeDocSlug(kbID, filename)
+	}
+	docFamily := strings.TrimSpace(req.DocFamily)
+	if docFamily == "" {
+		docFamily = docID
+	}
+	version := strings.TrimSpace(req.Version)
+	if version == "" {
+		version = "v1.0"
+	}
+	effectiveAt := strings.TrimSpace(req.EffectiveAt)
+	if effectiveAt == "" {
+		effectiveAt = s.nowFn().UTC().Format(time.RFC3339)
+	}
+	source := strings.TrimSpace(req.Source)
+	if source == "" {
+		source = "upload"
+	}
+
+	scopes := make([]string, 0, len(req.ACLScopes))
+	for _, sc := range req.ACLScopes {
+		sc = strings.TrimSpace(sc)
+		if sc != "" && sc != "*" {
+			scopes = append(scopes, sc)
+		}
+	}
+	if len(scopes) == 0 {
+		scopes = []string{"public"}
+	}
+
+	meta := make(map[string]any, len(req.Metadata)+3)
+	for k, v := range req.Metadata {
+		meta[k] = v
+	}
+	meta["filename"] = filename
+	meta["source_format"] = canonFmt
+	meta["kb_id"] = kbID
+
+	env := model.DocumentEnvelope{
+		DocID:        docID,
+		DocFamily:    docFamily,
+		Source:       source,
+		TenantID:     tenantID,
+		KBID:         kbID,
+		SourceFormat: canonFmt,
+		ACLScopes:    scopes,
+		Version:      version,
+		EffectiveAt:  effectiveAt,
+		ExpiresAt:    req.ExpiresAt,
+		RawContent:   req.Content,
+		Metadata:     meta,
+	}
+	if err := env.Validate(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	pub, applied, err := s.reconciler.IngestUpsert(r.Context(), env)
+	if err != nil {
+		writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+		return
+	}
+	dedupSkipped := 0
+	if !pub {
+		dedupSkipped = 1
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":        "uploaded",
+		"kb_id":         kbID,
+		"tenant_id":     tenantID,
+		"doc_id":        env.DocID,
+		"doc_family":    env.DocFamily,
+		"version":       env.Version,
+		"format":        canonFmt,
+		"filename":      filename,
+		"content_hash":  env.ContentHash,
+		"acl_scopes":    env.ACLScopes,
+		"published":     pub,
+		"applied":       applied,
+		"dedup_skipped": dedupSkipped,
+	})
+}
+
+func (s *Server) resolveMemoryIdentity(
+	r *http.Request,
+	claims *JWTClaims,
+	explicitTenant, explicitUser string,
+) (tenantID string, userID string, status int, errMsg string) {
+	resolvedTenant, allowed, tenantErr := s.resolveTenant(r, claims, explicitTenant)
+	if !allowed {
+		return "", "", http.StatusForbidden, tenantErr
+	}
+	if resolvedTenant == "" {
+		return "", "", http.StatusBadRequest, "tenant_id is required"
+	}
+
+	headerUser := strings.TrimSpace(r.Header.Get("X-User-ID"))
+	reqUser := strings.TrimSpace(explicitUser)
+
+	if claims != nil {
+		sub := strings.TrimSpace(claims.Sub)
+		if sub == "" {
+			return "", "", http.StatusForbidden, "verified JWT missing sub claim"
+		}
+		// Strict user isolation in jwt mode: caller can NEVER access another user's memories.
+		if headerUser != "" && headerUser != sub {
+			return "", "", http.StatusForbidden, "cross-user memory access forbidden: X-User-ID does not match verified JWT sub"
+		}
+		if reqUser != "" && reqUser != sub {
+			return "", "", http.StatusForbidden, "cross-user memory access forbidden: user_id does not match verified JWT sub"
+		}
+		return resolvedTenant, sub, 0, ""
+	}
+
+	// dev-header mode: accept X-User-ID or explicit user_id, rejecting mismatches and defaulting cleanly.
+	if headerUser != "" && reqUser != "" && headerUser != reqUser {
+		return "", "", http.StatusForbidden, "cross-user memory access forbidden: X-User-ID does not match user_id"
+	}
+	resolvedUser := reqUser
+	if resolvedUser == "" {
+		resolvedUser = headerUser
+	}
+	if resolvedUser == "" {
+		resolvedUser = "dev-user"
+	}
+	return resolvedTenant, resolvedUser, 0, ""
+}
+
+func (s *Server) handleMemories(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	memClient, ok := s.engine.(EngineMemoryClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support memories"})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		qs := r.URL.Query()
+		tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, qs.Get("tenant_id"), qs.Get("user_id"))
+		if errStatus != 0 {
+			writeJSON(w, errStatus, map[string]string{"error": errMsg})
+			return
+		}
+		res, err := memClient.ListMemories(
+			r.Context(),
+			tenantID,
+			userID,
+			qs.Get("memory_type"),
+			qs.Get("status"),
+			qs.Get("agent_id"),
+			qs.Get("session_id"),
+		)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	case http.MethodPost:
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		rawUser, _ := body["user_id"].(string)
+		tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, rawTenant, rawUser)
+		if errStatus != 0 {
+			writeJSON(w, errStatus, map[string]string{"error": errMsg})
+			return
+		}
+		body["tenant_id"] = tenantID
+		body["user_id"] = userID
+		res, err := memClient.WriteMemory(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleMemorySubroutes(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	memClient, ok := s.engine.(EngineMemoryClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support memories"})
+		return
+	}
+
+	subpath := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/memories/"), "/")
+	if subpath == "" || strings.Contains(subpath, "/") {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown memory route"})
+		return
+	}
+
+	// POST /v1/memories/search
+	if subpath == "search" {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		rawUser, _ := body["user_id"].(string)
+		tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, rawTenant, rawUser)
+		if errStatus != 0 {
+			writeJSON(w, errStatus, map[string]string{"error": errMsg})
+			return
+		}
+		body["tenant_id"] = tenantID
+		body["user_id"] = userID
+		res, err := memClient.SearchMemories(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	// POST /v1/memories/consolidate
+	if subpath == "consolidate" {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		body := map[string]any{}
+		if r.Body != nil {
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+			if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+				return
+			}
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		rawUser, _ := body["user_id"].(string)
+		tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, rawTenant, rawUser)
+		if errStatus != 0 {
+			writeJSON(w, errStatus, map[string]string{"error": errMsg})
+			return
+		}
+		body["tenant_id"] = tenantID
+		body["user_id"] = userID
+		res, err := memClient.ConsolidateMemories(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	// DELETE /v1/memories/{memory_id}
+	if r.Method != http.MethodDelete {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	memoryID, err := url.PathUnescape(subpath)
+	memoryID = strings.TrimSpace(memoryID)
+	if err != nil || memoryID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid memory_id"})
+		return
+	}
+	qs := r.URL.Query()
+	tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, qs.Get("tenant_id"), qs.Get("user_id"))
+	if errStatus != 0 {
+		writeJSON(w, errStatus, map[string]string{"error": errMsg})
+		return
+	}
+	res, err := memClient.ForgetMemory(r.Context(), tenantID, userID, memoryID)
+	if err != nil {
+		writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	skillClient, ok := s.engine.(EngineSkillContextClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support skills"})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		qs := r.URL.Query()
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, qs.Get("tenant_id"))
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		var scopes []string
+		includeAll := false
+		if claims != nil {
+			if claims.HasAnyRole("admin") {
+				includeAll = true
+			} else {
+				scopes = claims.SanitizedACLScopes()
+			}
+		} else if raw := strings.TrimSpace(qs.Get("acl_scopes")); raw != "" {
+			for _, sc := range strings.Split(raw, ",") {
+				sc = strings.TrimSpace(sc)
+				if sc != "" && sc != "*" {
+					scopes = append(scopes, sc)
+				}
+			}
+		}
+		res, err := skillClient.ListSkills(r.Context(), tenantID, qs.Get("status"), scopes, includeAll)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	case http.MethodPost:
+		if !s.requireRoles(w, claims, "admin", "sync") {
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, rawTenant)
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		if tenantID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+			return
+		}
+		body["tenant_id"] = tenantID
+		res, err := skillClient.RegisterSkill(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleSkillSubroutes(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	skillClient, ok := s.engine.(EngineSkillContextClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support skills"})
+		return
+	}
+
+	subpath := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/skills/"), "/")
+	if subpath == "" || strings.Contains(subpath, "/") {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown skill route"})
+		return
+	}
+
+	// POST /v1/skills/route
+	if subpath == "route" {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
+		rawTenant, _ := body["tenant_id"].(string)
+		tenantID, allowed, errMsg := s.resolveTenant(r, claims, rawTenant)
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+			return
+		}
+		if tenantID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+			return
+		}
+		body["tenant_id"] = tenantID
+		if claims != nil {
+			verifiedScopes := claims.SanitizedACLScopes()
+			if len(verifiedScopes) == 0 {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "verified JWT has no authorized acl_scopes"})
+				return
+			}
+			body["acl_scopes"] = verifiedScopes
+		}
+		res, err := skillClient.RouteSkills(r.Context(), body)
+		if err != nil {
+			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	// DELETE /v1/skills/{skill_id}
+	if r.Method != http.MethodDelete {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	if !s.requireRoles(w, claims, "admin", "sync") {
+		return
+	}
+	skillID, err := url.PathUnescape(subpath)
+	skillID = strings.TrimSpace(skillID)
+	if err != nil || skillID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid skill_id"})
+		return
+	}
+	tenantID, allowed, errMsg := s.resolveTenant(r, claims, r.URL.Query().Get("tenant_id"))
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": errMsg})
+		return
+	}
+	if tenantID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant_id is required"})
+		return
+	}
+	res, err := skillClient.DeleteSkill(r.Context(), tenantID, skillID)
+	if err != nil {
+		writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleContextAssemble(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	start := time.Now()
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	skillClient, ok := s.engine.(EngineSkillContextClient)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "engine client does not support context assembly"})
+		return
+	}
+
+	var body map[string]any
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		return
+	}
+	rawTenant, _ := body["tenant_id"].(string)
+	rawUser, _ := body["user_id"].(string)
+	tenantID, userID, errStatus, errMsg := s.resolveMemoryIdentity(r, claims, rawTenant, rawUser)
+	if errStatus != 0 {
+		writeJSON(w, errStatus, map[string]string{"error": errMsg})
+		return
+	}
+	body["tenant_id"] = tenantID
+	body["user_id"] = userID
+
+	if claims != nil {
+		verifiedScopes := claims.SanitizedACLScopes()
+		if len(verifiedScopes) == 0 {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "verified JWT has no authorized acl_scopes"})
+			return
+		}
+		body["acl_scopes"] = verifiedScopes
+	}
+
+	res, err := skillClient.AssembleContext(r.Context(), body)
+	if err != nil {
+		writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
+		return
+	}
+	if res != nil {
+		dur := round3(elapsedMs(start))
+		if lb, ok := res["latency_breakdown"].(map[string]any); ok {
+			lb["gateway_ms"] = dur
+		} else {
+			res["gateway_ms"] = dur
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func elapsedMs(start time.Time) float64 {

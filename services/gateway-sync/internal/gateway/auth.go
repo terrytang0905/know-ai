@@ -99,6 +99,24 @@ type JWTClaims struct {
 	Roles     []string `json:"roles"`
 }
 
+// VerifiedPrincipal represents the normalized authenticated principal extracted from JWTClaims.
+type VerifiedPrincipal struct {
+	Sub       string   `json:"sub"`
+	TenantID  string   `json:"tenant_id"`
+	ACLScopes []string `json:"acl_scopes"`
+	Roles     []string `json:"roles"`
+}
+
+// Principal projects verified JWTClaims into a VerifiedPrincipal summary.
+func (c JWTClaims) Principal() VerifiedPrincipal {
+	return VerifiedPrincipal{
+		Sub:       strings.TrimSpace(c.Sub),
+		TenantID:  strings.TrimSpace(c.TenantID),
+		ACLScopes: c.SanitizedACLScopes(),
+		Roles:     append([]string(nil), c.Roles...),
+	}
+}
+
 // SanitizedACLScopes returns deduplicated, non-empty ACL scopes with wildcard "*" strictly stripped.
 func (c JWTClaims) SanitizedACLScopes() []string {
 	seen := make(map[string]struct{}, len(c.ACLScopes))
@@ -253,37 +271,37 @@ type demoPersonaSpec struct {
 
 var demoPersonas = map[string]demoPersonaSpec{
 	"admin": {
-		Sub:       "demo-admin",
+		Sub:       "admin@acme-corp",
 		TenantID:  "acme-corp",
 		ACLScopes: []string{"engineering", "exec-confidential", "hr-compensation", "legal-restricted", "public", "security", "support"},
 		Roles:     []string{"admin", "sync", "reader"},
 	},
 	"executive": {
-		Sub:       "demo-executive",
+		Sub:       "executive@acme-corp",
 		TenantID:  "acme-corp",
 		ACLScopes: []string{"engineering", "exec-confidential", "legal-restricted", "public", "security", "support"},
 		Roles:     []string{"reader"},
 	},
 	"security": {
-		Sub:       "demo-security",
+		Sub:       "security@acme-corp",
 		TenantID:  "acme-corp",
 		ACLScopes: []string{"engineering", "public", "security"},
 		Roles:     []string{"reader"},
 	},
 	"engineering": {
-		Sub:       "demo-engineering",
+		Sub:       "engineering@acme-corp",
 		TenantID:  "acme-corp",
 		ACLScopes: []string{"engineering", "public"},
 		Roles:     []string{"reader"},
 	},
 	"support": {
-		Sub:       "demo-support",
+		Sub:       "support@acme-corp",
 		TenantID:  "acme-corp",
 		ACLScopes: []string{"public", "support"},
 		Roles:     []string{"reader"},
 	},
 	"other-tenant": {
-		Sub:       "demo-other-tenant",
+		Sub:       "user@other-tenant",
 		TenantID:  "globex-inc",
 		ACLScopes: []string{"engineering", "public"},
 		Roles:     []string{"reader"},

@@ -81,12 +81,13 @@ class FakeMilvusClient:
     def upsert(self, *, collection_name: str, data: list[dict[str, Any]]) -> dict[str, int]:
         col = self.rows[collection_name]
         for row in data:
-            col[row["chunk_id"]] = dict(row)
+            pk = row.get("chunk_id") or row.get("memory_id") or row.get("skill_uid") or row.get("skill_id")
+            col[pk] = dict(row)
         return {"upsert_count": len(data)}
 
     @staticmethod
     def _matches_filter(row: dict[str, Any], expr: str) -> bool:
-        if not expr or expr.strip() == 'chunk_id != ""':
+        if not expr or expr.strip() in {'chunk_id != ""', 'memory_id != ""', 'skill_uid != ""'}:
             return True
         for clause in expr.split(" and "):
             c = clause.strip()
@@ -162,7 +163,13 @@ class FakeMilvusClient:
                 continue
             sim = cosine_similarity(q_vec, row["vector"])
             ent = {k: row.get(k) for k in (output_fields or row.keys())}
-            hits.append({"id": row["chunk_id"], "distance": sim, "entity": ent})
+            hits.append(
+                {
+                    "id": row.get("chunk_id") or row.get("memory_id") or row.get("skill_uid") or row.get("skill_id"),
+                    "distance": sim,
+                    "entity": ent,
+                }
+            )
         hits.sort(key=lambda h: (-h["distance"], h["id"]))
         return [hits[:limit]]
 
@@ -189,6 +196,137 @@ class FakeNeo4jSession:
         if q.startswith("CREATE CONSTRAINT") or q.startswith("CREATE INDEX"):
             self.driver.schema_statements.append(q)
             return []
+
+        if "MERGE (s:Skill {uid: $uid})" in q:
+            uid = params["uid"]
+            self.driver.skills[uid] = {
+                "uid": uid,
+                "tenant_id": params["tenant_id"],
+                "skill_id": params["skill_id"],
+                "name": params["name"],
+                "description": params["description"],
+                "triggers": list(params["triggers"]),
+                "tags": list(params["tags"]),
+                "input_schema_json": params.get("input_schema_json", "{}"),
+                "instructions": params["instructions"],
+                "version": params["version"],
+                "acl_scopes": list(params["acl_scopes"]),
+                "status": params["status"],
+                "content_hash": params["content_hash"],
+                "created_at": params["created_at"],
+                "updated_at": params["updated_at"],
+                "metadata_json": params.get("metadata_json", "{}"),
+            }
+            return []
+
+        if "MATCH (s:Skill {uid: $uid}) DETACH DELETE s" in q:
+            self.driver.skills.pop(params["uid"], None)
+            return []
+
+        if "MATCH (s:Skill" in q:
+            t = params.get("tenant_id")
+            rows = [
+                dict(s)
+                for s in self.driver.skills.values()
+                if t is None or s["tenant_id"] == t
+            ]
+            rows.sort(key=lambda r: (r["tenant_id"], r["skill_id"]))
+            return rows
+
+        if "MERGE (m:Memory {uid: $uid})" in q:
+            uid = params["uid"]
+            self.driver.memories[uid] = {
+                "uid": uid,
+                "memory_id": params["memory_id"],
+                "tenant_id": params["tenant_id"],
+                "user_id": params["user_id"],
+                "agent_id": params["agent_id"],
+                "session_id": params.get("session_id"),
+                "memory_type": params["memory_type"],
+                "memory_key": params.get("memory_key"),
+                "content": params["content"],
+                "summary": params["summary"],
+                "content_hash": params["content_hash"],
+                "importance": params["importance"],
+                "ttl_seconds": params.get("ttl_seconds"),
+                "expires_at": params.get("expires_at"),
+                "status": params["status"],
+                "superseded_by": params.get("superseded_by"),
+                "created_at": params["created_at"],
+                "updated_at": params["updated_at"],
+                "metadata_json": params.get("metadata_json", "{}"),
+            }
+            return []
+
+        if "MATCH (n:Memory {uid: $newer_uid})" in q:
+            self.driver.memory_supersedes.add(
+                (params["tenant_id"], params["user_id"], params["newer_uid"], params["older_uid"])
+            )
+            return []
+
+        if "MATCH (m:Memory {uid: $uid}) DETACH DELETE m" in q:
+            self.driver.memories.pop(params["uid"], None)
+            return []
+
+        if "MATCH (m:Memory)" in q:
+            t = params.get("tenant_id")
+            u = params.get("user_id")
+            rows = [
+                dict(m)
+                for m in self.driver.memories.values()
+                if (t is None or m["tenant_id"] == t) and (u is None or m["user_id"] == u)
+            ]
+            rows.sort(key=lambda r: (r["tenant_id"], r["user_id"], r["memory_id"]))
+            return rows
+
+        if "MERGE (k:KnowledgeBase {uid: $uid})" in q:
+            uid = params["uid"]
+            existing = self.driver.kbs.get(uid)
+            if existing is None:
+                self.driver.kbs[uid] = {
+                    "uid": uid,
+                    "tenant_id": params["tenant_id"],
+                    "kb_id": params["kb_id"],
+                    "name": params["name"],
+                    "description": params["description"],
+                    "default_acl_scopes": list(params["default_acl_scopes"]),
+                    "source_tags": list(params["source_tags"]),
+                    "created_at": params["created_at"],
+                    "updated_at": params["updated_at"],
+                    "status": params["status"],
+                }
+            else:
+                existing["name"] = params["name"]
+                existing["description"] = params["description"]
+                existing["default_acl_scopes"] = list(params["default_acl_scopes"])
+                existing["source_tags"] = list(params["source_tags"])
+                existing["updated_at"] = params["updated_at"]
+                existing["status"] = params["status"]
+            return []
+
+        if "MATCH (k:KnowledgeBase {uid: $uid}) DETACH DELETE k" in q:
+            self.driver.kbs.pop(params["uid"], None)
+            return []
+
+        if "MATCH (k:KnowledgeBase" in q:
+            t = params.get("tenant_id")
+            rows = [
+                {
+                    "tenant_id": k["tenant_id"],
+                    "kb_id": k["kb_id"],
+                    "name": k["name"],
+                    "description": k["description"],
+                    "default_acl_scopes": list(k["default_acl_scopes"]),
+                    "source_tags": list(k["source_tags"]),
+                    "created_at": k["created_at"],
+                    "updated_at": k["updated_at"],
+                    "status": k["status"],
+                }
+                for k in self.driver.kbs.values()
+                if t is None or k["tenant_id"] == t
+            ]
+            rows.sort(key=lambda r: (r["tenant_id"], r["kb_id"]))
+            return rows
 
         if "MERGE (o:OntologyTerm {uid: $uid})" in q:
             uid = params["uid"]
@@ -278,6 +416,7 @@ class FakeNeo4jSession:
                 "tenant_id": params["tenant_id"],
                 "doc_id": params["doc_id"],
                 "chunk_id": params["chunk_id"],
+                "kb_id": params.get("kb_id", "default"),
             }
             self.driver.mentions[cuid] = {
                 euid for euid in params["entity_uids"] if euid in self.driver.entities
@@ -415,6 +554,10 @@ class FakeNeo4jDriver:
     def __init__(self) -> None:
         self.entities: dict[str, dict[str, Any]] = {}
         self.ontology_terms: dict[str, dict[str, Any]] = {}
+        self.kbs: dict[str, dict[str, Any]] = {}
+        self.memories: dict[str, dict[str, Any]] = {}
+        self.memory_supersedes: set[tuple[str, str, str, str]] = set()
+        self.skills: dict[str, dict[str, Any]] = {}
         self.edges: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
         self.chunks: dict[str, dict[str, Any]] = {}
         self.mentions: dict[str, set[str]] = {}
@@ -560,7 +703,7 @@ class ProductionAdapterTests(unittest.TestCase):
         neo_store = Neo4jGraphStore(uri="bolt://fake:7687", user="neo4j", password="dev", driver=fake_driver)
         mem_store = InMemoryGraphStore()
 
-        self.assertEqual(len(fake_driver.schema_statements), 6)
+        self.assertEqual(len(fake_driver.schema_statements), 12)
 
         terms = [
             {"entity_id": "OrderGateway", "name": "OrderGateway", "entity_type": "Service", "aliases": ["OGW", "订单网关"]},

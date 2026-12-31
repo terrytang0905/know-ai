@@ -20,17 +20,19 @@ const (
 
 // DocumentEnvelope is the canonical ingestion contract shared with the Python Knowledge Engine.
 type DocumentEnvelope struct {
-	DocID       string         `json:"doc_id"`
-	DocFamily   string         `json:"doc_family"`
-	Source      string         `json:"source"`
-	TenantID    string         `json:"tenant_id"`
-	ACLScopes   []string       `json:"acl_scopes"`
-	Version     string         `json:"version"`
-	EffectiveAt string         `json:"effective_at"`
-	ExpiresAt   *string        `json:"expires_at,omitempty"`
-	ContentHash string         `json:"content_hash"`
-	RawContent  string         `json:"raw_content"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
+	DocID        string         `json:"doc_id"`
+	DocFamily    string         `json:"doc_family"`
+	Source       string         `json:"source"`
+	TenantID     string         `json:"tenant_id"`
+	KBID         string         `json:"kb_id,omitempty"`
+	SourceFormat string         `json:"source_format,omitempty"`
+	ACLScopes    []string       `json:"acl_scopes"`
+	Version      string         `json:"version"`
+	EffectiveAt  string         `json:"effective_at"`
+	ExpiresAt    *string        `json:"expires_at,omitempty"`
+	ContentHash  string         `json:"content_hash"`
+	RawContent   string         `json:"raw_content"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
 }
 
 // Normalize canonicalizes fields and populates deterministic ContentHash if omitted.
@@ -45,6 +47,11 @@ func (d *DocumentEnvelope) Normalize() {
 		d.Source = "gateway"
 	}
 	d.TenantID = strings.TrimSpace(d.TenantID)
+	d.KBID = strings.TrimSpace(d.KBID)
+	if d.KBID == "" {
+		d.KBID = "default"
+	}
+	d.SourceFormat = strings.ToLower(strings.TrimSpace(d.SourceFormat))
 	d.Version = strings.TrimSpace(d.Version)
 	if d.Version == "" {
 		d.Version = "v1.0"
@@ -151,6 +158,7 @@ type OntologyRegisterRequest struct {
 type IndexedDocumentSummary struct {
 	DocID       string `json:"doc_id"`
 	TenantID    string `json:"tenant_id"`
+	KBID        string `json:"kb_id,omitempty"`
 	ContentHash string `json:"content_hash"`
 	Version     string `json:"version"`
 }
@@ -174,6 +182,8 @@ type QueryRequest struct {
 	Query             string         `json:"query"`
 	TenantID          string         `json:"tenant_id"`
 	ACLScopes         []string       `json:"acl_scopes"`
+	KBID              string         `json:"kb_id,omitempty"`
+	KBIDs             []string       `json:"kb_ids,omitempty"`
 	TopK              int            `json:"top_k,omitempty"`
 	IncludeDeprecated bool           `json:"include_deprecated,omitempty"`
 	EnableBM25        *bool          `json:"enable_bm25,omitempty"`

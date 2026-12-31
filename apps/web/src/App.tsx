@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import { api, decodeJwtPayload, setAuthToken } from "./api";
 import { AblationDashboard } from "./components/AblationDashboard";
 import { CompilerGraphExplorer } from "./components/CompilerGraphExplorer";
+import { KnowledgeBaseManager } from "./components/KnowledgeBaseManager";
+import { MemoryConsole } from "./components/MemoryConsole";
 import { RetrievalWorkbench } from "./components/RetrievalWorkbench";
+import { SkillContextConsole } from "./components/SkillContextConsole";
 import { SyncConsole } from "./components/SyncConsole";
 import type { AuthState, HealthzResponse } from "./types";
 
-type TabId = "workbench" | "sync" | "compiler" | "ablation";
+type TabId = "workbench" | "kbs" | "memory" | "skills" | "sync" | "compiler" | "ablation";
 
 const DEMO_PERSONAS = [
   { id: "admin", label: "Admin (all scopes, admin+sync)" },
@@ -234,6 +237,7 @@ export function App() {
           <div className="badge-row" data-testid="active-jwt-claims">
             {auth.claims ? (
               <>
+                <span className="badge ok" data-testid="badge-jwt-sub">user: {auth.claims.sub || "—"}</span>
                 <span className="badge ok">tenant: {auth.claims.tenant_id || "—"}</span>
                 <span className="badge purple">roles: {(auth.claims.roles || []).join(", ") || "none"}</span>
                 <span className="badge info">scopes: {(auth.claims.acl_scopes || []).join(", ") || "none"}</span>
@@ -284,6 +288,30 @@ export function App() {
         >
           4. Golden Dataset Ablation
         </button>
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "kbs" ? "active" : ""}`}
+          data-testid="tab-kbs"
+          onClick={() => setActiveTab("kbs")}
+        >
+          5. Knowledge Bases
+        </button>
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "memory" ? "active" : ""}`}
+          data-testid="tab-memory"
+          onClick={() => setActiveTab("memory")}
+        >
+          6. Memory
+        </button>
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "skills" ? "active" : ""}`}
+          data-testid="tab-skills-context"
+          onClick={() => setActiveTab("skills")}
+        >
+          7. Skills &amp; Context
+        </button>
       </nav>
 
       <main className="main-content">
@@ -296,7 +324,38 @@ export function App() {
             {activeTab === "workbench" && (
               <RetrievalWorkbench
                 auth={auth}
+                refreshKey={refreshKey}
                 onQueryComplete={() => {
+                  void refreshHealth();
+                  setRefreshKey((k) => k + 1);
+                }}
+              />
+            )}
+            {activeTab === "kbs" && (
+              <KnowledgeBaseManager
+                auth={auth}
+                refreshKey={refreshKey}
+                onMutated={() => {
+                  void refreshHealth();
+                  setRefreshKey((k) => k + 1);
+                }}
+              />
+            )}
+            {activeTab === "memory" && (
+              <MemoryConsole
+                auth={auth}
+                refreshKey={refreshKey}
+                onMutated={() => {
+                  void refreshHealth();
+                  setRefreshKey((k) => k + 1);
+                }}
+              />
+            )}
+            {activeTab === "skills" && (
+              <SkillContextConsole
+                auth={auth}
+                refreshKey={refreshKey}
+                onMutated={() => {
                   void refreshHealth();
                   setRefreshKey((k) => k + 1);
                 }}

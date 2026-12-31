@@ -1,0 +1,187 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "Know AI Phase 3C Skill Registry, ACL-Filtered Intent Router & Unified Context Assembly Offline Evaluation Benchmark.",
+  "tenant_id": "acme-corp",
+  "skills": [
+    {
+      "skill_id": "hsm-incident-triage",
+      "skill_markdown": "---\nname: HSM Incident Triage\ndescription: Structured triage playbook for HSMCluster, TokenVault, and OrderGateway cryptographic quorum incidents.\nversion: 1.2.0\ntriggers:\n  - hsm quorum\n  - hardware security module\n  - 硬件安全模块\n  - tokenvault key ceremony\ntags: [hsm, security, sre, incident]\nacl_scopes: [engineering, security]\n---\n## HSM Incident Triage Checklist\n1. Verify OrderGateway -> TokenVault -> HSMCluster dependency health.\n2. Confirm 3-of-5 dual-custody quorum officers are paged before master key recovery.\n3. Never log raw key shares or plaintext tokens in incident timelines."
+    },
+    {
+      "skill_id": "ma-deal-executive-review",
+      "skill_markdown": "---\nname: Executive M&A Deal Review\ndescription: Confidential briefing rubric for Project Horizon board valuation, deal risks, and antitrust clearances.\nversion: 1.0.0\ntriggers:\n  - project horizon\n  - m&a deal review\n  - acquisition valuation\n  - 并购估值\ntags: [executive, ma, finance, confidential]\nacl_scopes: [exec-confidential, legal-restricted]\n---\n## Executive M&A Review Protocol\n1. Verify board-approved valuation envelope and earn-out milestones.\n2. Highlight regulatory clearance dependencies and closing conditions.\n3. Restrict distribution strictly to exec-confidential and legal-restricted principals."
+    },
+    {
+      "skill_id": "data-retention-audit",
+      "skill_markdown": "---\nname: Data Retention Compliance Audit\ndescription: Audit checklist for production log retention windows, GDPR erasure exemptions, and SOC2 evidence collection.\nversion: 2.0.0\ntriggers:\n  - audit log retention\n  - data retention policy\n  - 审计日志保留\n  - soc2 retention\ntags: [compliance, audit, retention, policy]\nacl_scopes: [public]\n---\n## Data Retention Audit Steps\n1. Check active KAI-POL-001 policy version (superseding deprecated v1 drafts).\n2. Confirm production audit logs are retained for 365 days in WORM storage.\n3. Flag any conflicting retention timelines with explicit citation tags."
+    },
+    {
+      "skill_id": "canary-rollback-runbook",
+      "skill_markdown": "---\nname: Canary Release Rollback Runbook\ndescription: Safe rollback procedure when Kubernetes canary deployments trigger p99 latency or error-budget alerts.\nversion: 1.1.0\ntriggers:\n  - canary rollback\n  - p99 latency spike\n  - 灰度回滚\n  - release abort\ntags: [deploy, kubernetes, sre, rollback]\nacl_scopes: [engineering]\n---\n## Canary Rollback Steps\n1. Halt progressive traffic shifting and shift 100% traffic back to stable revision.\n2. Capture heap/CPU profiles and p99 histograms before draining canary pods.\n3. Open a post-incident review linking the aborted release tag."
+    },
+    {
+      "skill_id": "customer-sla-escalation",
+      "skill_markdown": "---\nname: Enterprise SLA Escalation\ndescription: Customer support escalation workflow for Platinum and Gold enterprise SLA breaches and credit calculations.\nversion: 1.0.0\ntriggers:\n  - sla escalation\n  - platinum customer breach\n  - webhook retry timeout\n  - 客户SLA升级\ntags: [support, sla, customer, escalation]\nacl_scopes: [support, engineering]\n---\n## Enterprise SLA Escalation Steps\n1. Verify customer tier (Platinum 15m response target vs Gold 60m target).\n2. Page on-call engineering lead and post status update within SLA window.\n3. Log root-cause timeline for quarterly SLA credit reconciliation."
+    },
+    {
+      "skill_id": "vendor-vpn-security-review",
+      "skill_markdown": "---\nname: Vendor VPN Access Review\ndescription: Security assessment protocol for external vendor VPN session TTLs, mTLS certificates, and policy conflict resolution.\nversion: 1.0.0\ntriggers:\n  - vendor vpn timeout\n  - external contractor vpn\n  - 供应商VPN\ntags: [security, vpn, network, access]\nacl_scopes: [security, engineering]\n---\n## Vendor VPN Security Review\n1. Check both InfoSec and IT Ops VPN timeout policies and surface conflicts explicitly.\n2. Enforce least-privilege network ACLs and MFA step-up on contractor tunnels.\n3. Require CISO waiver for any session TTL exceeding 8 hours."
+    },
+    {
+      "skill_id": "kafka-dlq-recovery",
+      "skill_markdown": "---\nname: Kafka DLQ Replay & Reconciliation\ndescription: Operational runbook for inspecting quarantined Kafka Dead Letter Queue sync events and running idempotent reconciliation.\nversion: 1.0.0\ntriggers:\n  - kafka dlq replay\n  - dead letter queue\n  - sync drift reconcile\n  - 死信队列重放\ntags: [kafka, sync, dlq, reconcile]\nacl_scopes: [engineering]\n---\n## Kafka DLQ Recovery Steps\n1. Inspect DLQ error reason and verify downstream Milvus/Neo4j health.\n2. Trigger /v1/sync/reconcile to repair missing or stale documents idempotently.\n3. Verify pass-2 reconcile yields events_emitted=0 and dlq_size=0."
+    },
+    {
+      "skill_id": "employee-onboarding-faq",
+      "skill_markdown": "---\nname: Employee Onboarding Assistant\ndescription: General public guide for new hires covering SSO setup, laptop provisioning, and workspace access.\nversion: 1.0.0\ntriggers:\n  - new hire onboarding\n  - laptop setup\n  - 入职指南\n  - sso provisioning\ntags: [onboarding, hr, public]\nacl_scopes: [public]\n---\n## New Hire Onboarding Steps\n1. Activate corporate SSO and enroll hardware passkey.\n2. Request workspace repository access through IT service desk.\n3. Complete mandatory security awareness orientation within 14 days."
+    }
+  ],
+  "repeat_registrations": [
+    "hsm-incident-triage",
+    "ma-deal-executive-review",
+    "data-retention-audit",
+    "canary-rollback-runbook"
+  ],
+  "routing_queries": [
+    {
+      "id": "rt-1",
+      "query": "We have an HSM quorum failure on TokenVault, how should we triage?",
+      "acl_scopes": ["engineering", "public"],
+      "expected_skill_id": "hsm-incident-triage"
+    },
+    {
+      "id": "rt-2",
+      "query": "硬件安全模块出现告警，请给出应急排查步骤",
+      "acl_scopes": ["security", "engineering"],
+      "expected_skill_id": "hsm-incident-triage"
+    },
+    {
+      "id": "rt-3",
+      "query": "Prepare a Project Horizon M&A deal review and acquisition valuation checklist.",
+      "acl_scopes": ["exec-confidential", "public"],
+      "expected_skill_id": "ma-deal-executive-review"
+    },
+    {
+      "id": "rt-4",
+      "query": "How do we run a data retention policy and audit log retention check for SOC2?",
+      "acl_scopes": ["support", "public"],
+      "expected_skill_id": "data-retention-audit"
+    },
+    {
+      "id": "rt-5",
+      "query": "Our canary deployment has a p99 latency spike, initiate canary rollback.",
+      "acl_scopes": ["engineering"],
+      "expected_skill_id": "canary-rollback-runbook"
+    },
+    {
+      "id": "rt-6",
+      "query": "A Platinum customer hit a webhook retry timeout and needs SLA escalation.",
+      "acl_scopes": ["support", "public"],
+      "expected_skill_id": "customer-sla-escalation"
+    },
+    {
+      "id": "rt-7",
+      "query": "Review external contractor vendor VPN timeout policy and mTLS rules.",
+      "acl_scopes": ["security"],
+      "expected_skill_id": "vendor-vpn-security-review"
+    },
+    {
+      "id": "rt-8",
+      "query": "How do I perform a Kafka DLQ replay and sync drift reconcile?",
+      "acl_scopes": ["engineering"],
+      "expected_skill_id": "kafka-dlq-recovery"
+    },
+    {
+      "id": "rt-9",
+      "query": "新员工入职指南和 laptop setup SSO provisioning 流程是什么？",
+      "acl_scopes": ["support", "public"],
+      "expected_skill_id": "employee-onboarding-faq"
+    },
+    {
+      "id": "rt-10",
+      "query": "需要执行灰度回滚 canary rollback 来恢复服务稳定",
+      "acl_scopes": ["engineering"],
+      "expected_skill_id": "canary-rollback-runbook"
+    }
+  ],
+  "abstention_queries": [
+    {
+      "id": "abs-1",
+      "query": "What is the weather forecast in Tokyo tomorrow afternoon?",
+      "acl_scopes": ["engineering", "public"]
+    },
+    {
+      "id": "abs-2",
+      "query": "Recommend a vegetarian pasta recipe with roasted garlic and basil.",
+      "acl_scopes": ["support", "public"]
+    },
+    {
+      "id": "abs-3",
+      "query": "Which football team won the 1998 world cup final in Paris?",
+      "acl_scopes": ["engineering", "security", "public"]
+    },
+    {
+      "id": "abs-4",
+      "query": "今天食堂午餐菜单有没有番茄炒蛋？",
+      "acl_scopes": ["engineering", "public"]
+    }
+  ],
+  "acl_leak_checks": [
+    {
+      "id": "acl-1",
+      "query": "Project Horizon M&A deal review acquisition valuation 并购估值",
+      "acl_scopes": ["engineering", "public"],
+      "forbidden_skill_ids": ["ma-deal-executive-review"]
+    },
+    {
+      "id": "acl-2",
+      "query": "Project Horizon M&A deal review with wildcard bypass",
+      "acl_scopes": ["*"],
+      "forbidden_skill_ids": ["ma-deal-executive-review", "hsm-incident-triage", "canary-rollback-runbook"]
+    },
+    {
+      "id": "acl-3",
+      "query": "HSM quorum hardware security module triage checklist",
+      "acl_scopes": ["support", "public"],
+      "forbidden_skill_ids": ["hsm-incident-triage"]
+    },
+    {
+      "id": "acl-4",
+      "query": "Kafka DLQ replay dead letter queue sync drift reconcile",
+      "acl_scopes": ["support", "public"],
+      "forbidden_skill_ids": ["kafka-dlq-recovery"]
+    }
+  ],
+  "context_assembly_checks": [
+    {
+      "id": "ctx-1",
+      "query": "What HSM quorum requirement applies to OrderGateway and how do we triage an HSM quorum incident?",
+      "user_id": "engineering@acme-corp",
+      "acl_scopes": ["engineering", "public"],
+      "token_budget": 900,
+      "expected_skill_id": "hsm-incident-triage",
+      "forbidden_skill_ids": ["ma-deal-executive-review"],
+      "forbidden_memory_substrings": ["$145M executive board"]
+    },
+    {
+      "id": "ctx-2",
+      "query": "How many days must production audit logs be retained under the data retention policy?",
+      "user_id": "engineering@acme-corp",
+      "acl_scopes": ["engineering", "public"],
+      "token_budget": 180,
+      "expected_skill_id": "data-retention-audit",
+      "forbidden_skill_ids": ["ma-deal-executive-review"],
+      "forbidden_memory_substrings": ["$145M executive board"]
+    },
+    {
+      "id": "ctx-3",
+      "query": "Prepare Project Horizon M&A deal review valuation brief.",
+      "user_id": "executive@acme-corp",
+      "acl_scopes": ["exec-confidential", "public"],
+      "token_budget": 600,
+      "expected_skill_id": "ma-deal-executive-review",
+      "forbidden_skill_ids": [],
+      "forbidden_memory_substrings": ["engineering Asia/Shanghai"]
+    }
+  ]
+}

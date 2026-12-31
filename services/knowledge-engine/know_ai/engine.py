@@ -17,6 +17,7 @@ from know_ai.compiler import (
     OntologyGraphBuilder,
     VersionGovernanceEngine,
 )
+from know_ai.context import ContextAssembler
 from know_ai.generation import (
     AnswerSynthesizer,
     DEFAULT_LLM_BASE_URL,
@@ -26,7 +27,30 @@ from know_ai.generation import (
     OpenAICompatibleSynthesizer,
 )
 from know_ai.generation.synthesizer import parse_llm_timeout_from_env
-from know_ai.models import CompiledChunk, DocumentEnvelope, QueryRequest, QueryResponse
+from know_ai.memory import (
+    InMemoryMemoryVectorStore,
+    MemoryEngine,
+    MemoryVectorStore,
+    MilvusMemoryVectorStore,
+    create_memory_vector_store_from_env,
+)
+from know_ai.skills import (
+    InMemorySkillVectorStore,
+    MilvusSkillVectorStore,
+    SkillEngine,
+    SkillVectorStore,
+    create_skill_vector_store_from_env,
+)
+from know_ai.models import (
+    CompiledChunk,
+    DEFAULT_KB_ID,
+    DocumentEnvelope,
+    KnowledgeBase,
+    QueryRequest,
+    QueryResponse,
+    _utc_now_iso,
+    normalize_kb_id,
+)
 from know_ai.retrieval import (
     BM25Retriever,
     CrossEncoderReranker,
@@ -184,6 +208,8 @@ class KnowledgeEngine:
         graph_store: GraphStore | None = None,
         reranker: CrossEncoderReranker | None = None,
         synthesizer: AnswerSynthesizer | None = None,
+        memory_vector_store: MemoryVectorStore | None = None,
+        skill_vector_store: SkillVectorStore | None = None,
         reference_time: str | None = None,
         default_config: PipelineConfig | None = None,
     ) -> None:
@@ -196,6 +222,18 @@ class KnowledgeEngine:
         resolved_embedder = embedder or getattr(vector_store, "embedder", None) or DeterministicDenseEmbedder()
         self.embedder: Embedder = resolved_embedder
         self.vector_store: VectorStore = vector_store or InMemoryVectorStore(self.embedder)
+        self.memory_vector_store: MemoryVectorStore = memory_vector_store or InMemoryMemoryVectorStore(self.embedder)
+        self.memory_engine = MemoryEngine(
+            embedder=self.embedder,
+            vector_store=self.memory_vector_store,
+            graph_store=self.graph_store,
+        )
+        self.skill_vector_store: SkillVectorStore = skill_vector_store or InMemorySkillVectorStore(self.embedder)
+        self.skill_engine = SkillEngine(
+            embedder=self.embedder,
+            vector_store=self.skill_vector_store,
+            graph_store=self.graph_store,
+        )
         self.reranker = reranker or DeterministicCrossEncoder()
         self.synthesizer: AnswerSynthesizer = synthesizer or ExtractiveSynthesizer()
         self.default_config = default_config or PipelineConfig()
@@ -207,8 +245,10 @@ class KnowledgeEngine:
             config=self.default_config,
         )
         self.generator = GroundedAnswerBuilder(synthesizer=self.synthesizer)
+        self.context_assembler = ContextAssembler(self)
 
-        # Registries for idempotent upsert/delete and reconciliation snapshots
+        # Registries for idempotent upsert/delete, KBs, and reconciliation snapshots
+        self._kbs: dict[tuple[str, str], KnowledgeBase] = {}
         self._docs: dict[str, DocumentEnvelope] = {}
         self._chunks: dict[str, CompiledChunk] = {}
         self._doc_chunk_ids: dict[str, list[str]] = {}
@@ -217,6 +257,9 @@ class KnowledgeEngine:
         self._hydrated_docs: int = 0
         self._hydrated_chunks: int = 0
         self._hydrated_ontology_terms: int = 0
+        self._hydrated_kbs: int = 0
+        self._hydrated_memories: int = 0
+        self._hydrated_skills: int = 0
 
     @classmethod
     def from_env(
@@ -231,6 +274,8 @@ class KnowledgeEngine:
             default_config = PipelineConfig(abstention_threshold=threshold)
         embedder = create_embedder_from_env()
         vector_store = create_vector_store_from_env(embedder)
+        memory_vector_store = create_memory_vector_store_from_env(embedder)
+        skill_vector_store = create_skill_vector_store_from_env(embedder)
         graph_store = create_graph_store_from_env()
         reranker = create_reranker_from_env()
         synthesizer = create_synthesizer_from_env()
@@ -240,22 +285,135 @@ class KnowledgeEngine:
             graph_store=graph_store,
             reranker=reranker,
             synthesizer=synthesizer,
+            memory_vector_store=memory_vector_store,
+            skill_vector_store=skill_vector_store,
             reference_time=reference_time,
             default_config=default_config,
         )
-        if isinstance(vector_store, MilvusVectorStore) or isinstance(graph_store, Neo4jGraphStore):
+        if (
+            isinstance(vector_store, MilvusVectorStore)
+            or isinstance(memory_vector_store, MilvusMemoryVectorStore)
+            or isinstance(skill_vector_store, MilvusSkillVectorStore)
+            or isinstance(graph_store, Neo4jGraphStore)
+        ):
             counts = engine.hydrate_from_stores()
             print(
                 f"[know_ai] Cold-restart hydration complete: "
                 f"docs={counts['hydrated_docs']} chunks={counts['hydrated_chunks']} "
-                f"ontology_terms={counts['hydrated_ontology_terms']}",
+                f"ontology_terms={counts['hydrated_ontology_terms']} kbs={counts['hydrated_kbs']} "
+                f"memories={counts['hydrated_memories']} skills={counts['hydrated_skills']}",
                 file=sys.stderr,
                 flush=True,
             )
         return engine
 
+    def _ensure_kb_registered(self, tenant_id: str, kb_id: str = DEFAULT_KB_ID, *, persist: bool = False) -> KnowledgeBase:
+        tid = tenant_id.strip()
+        kid = normalize_kb_id(kb_id)
+        key = (tid, kid)
+        existing = self._kbs.get(key)
+        if existing is not None:
+            return existing
+        name = "Default Knowledge Base" if kid == DEFAULT_KB_ID else kid
+        desc = (
+            "Auto-provisioned default tenant knowledge base space."
+            if kid == DEFAULT_KB_ID
+            else f"Knowledge base space {kid}."
+        )
+        kb = KnowledgeBase(
+            kb_id=kid,
+            tenant_id=tid,
+            name=name,
+            description=desc,
+            default_acl_scopes=["public"],
+        )
+        self._kbs[key] = kb
+        if persist:
+            self.graph_store.upsert_kb(kb)
+        return kb
+
+    def _kb_summary(self, kb: KnowledgeBase) -> dict[str, Any]:
+        kb_docs = [
+            d for d in self._docs.values() if d.tenant_id == kb.tenant_id and (d.kb_id or DEFAULT_KB_ID) == kb.kb_id
+        ]
+        kb_chunks = [
+            c for c in self._chunks.values() if c.tenant_id == kb.tenant_id and (c.kb_id or DEFAULT_KB_ID) == kb.kb_id
+        ]
+        data = kb.to_dict()
+        data["doc_count"] = len(kb_docs)
+        data["chunk_count"] = len(kb_chunks)
+        data["lifecycle_counts"] = self.governance.summarize_statuses(kb_chunks)
+        return data
+
+    def upsert_kb(self, kb: KnowledgeBase) -> dict[str, Any]:
+        """Create or update a tenant-scoped Knowledge Base space and persist it in GraphStore."""
+        if not kb.tenant_id:
+            raise ValueError("tenant_id is required")
+        with self._lock:
+            self._ensure_kb_registered(kb.tenant_id, DEFAULT_KB_ID, persist=False)
+            key = (kb.tenant_id, kb.kb_id)
+            existing = self._kbs.get(key)
+            now = _utc_now_iso()
+            if existing is not None:
+                kb.created_at = existing.created_at or kb.created_at
+                kb.updated_at = now
+            else:
+                kb.created_at = kb.created_at or now
+                kb.updated_at = kb.updated_at or kb.created_at
+            self._kbs[key] = kb
+            self.graph_store.upsert_kb(kb)
+            return self._kb_summary(kb)
+
+    def list_kbs(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        """List Knowledge Base spaces (auto-provisioning 'default' for the tenant) with live counts."""
+        with self._lock:
+            if tenant_id:
+                self._ensure_kb_registered(tenant_id, DEFAULT_KB_ID, persist=False)
+            for doc in self._docs.values():
+                if tenant_id is None or doc.tenant_id == tenant_id:
+                    self._ensure_kb_registered(doc.tenant_id, DEFAULT_KB_ID, persist=False)
+                    self._ensure_kb_registered(doc.tenant_id, doc.kb_id, persist=False)
+
+            kbs = [
+                kb
+                for (tid, _), kb in self._kbs.items()
+                if tenant_id is None or tid == tenant_id
+            ]
+            kbs.sort(key=lambda item: (item.tenant_id, 0 if item.kb_id == DEFAULT_KB_ID else 1, item.kb_id))
+            return [self._kb_summary(kb) for kb in kbs]
+
+    def delete_kb(self, tenant_id: str, kb_id: str) -> dict[str, Any]:
+        """Cascade-delete a non-default KB and all its documents from BM25, VectorStore, and GraphStore."""
+        tid = (tenant_id or "").strip()
+        if not tid:
+            raise ValueError("tenant_id is required")
+        kid = normalize_kb_id(kb_id)
+        if kid == DEFAULT_KB_ID:
+            raise ValueError("Cannot delete the 'default' knowledge base")
+
+        with self._lock:
+            doc_ids = sorted(
+                doc.doc_id
+                for doc in self._docs.values()
+                if doc.tenant_id == tid and (doc.kb_id or DEFAULT_KB_ID) == kid
+            )
+            deleted_doc_ids: list[str] = []
+            for did in doc_ids:
+                res = self.delete_document(did, tenant_id=tid)
+                if res.get("status") == "deleted":
+                    deleted_doc_ids.append(did)
+            existed = self._kbs.pop((tid, kid), None) is not None
+            self.graph_store.delete_kb(tid, kid)
+            return {
+                "status": "deleted" if (existed or deleted_doc_ids) else "not_found",
+                "tenant_id": tid,
+                "kb_id": kid,
+                "deleted_doc_ids": deleted_doc_ids,
+                "deleted_docs": len(deleted_doc_ids),
+            }
+
     def hydrate_from_stores(self) -> dict[str, int]:
-        """Rebuild in-memory docs, chunks, BM25, governance, and ontology aliases from persistent stores."""
+        """Rebuild in-memory KBs, docs, chunks, BM25, governance, and ontology aliases from persistent stores."""
         with self._lock:
             # 1. Hydrate persisted ontology terms/aliases from GraphStore
             persisted_terms = self.graph_store.load_ontology_terms()
@@ -268,7 +426,13 @@ class KnowledgeEngine:
             for tid, t_terms in terms_by_tenant.items():
                 self.ontology_builder.register_ontology_terms(tid, t_terms)
 
-            # 2. Hydrate persisted chunks & reconstruct DocumentEnvelopes from VectorStore
+            # 2. Hydrate persisted KnowledgeBase spaces from GraphStore
+            persisted_kbs = self.graph_store.list_kbs()
+            self._kbs.clear()
+            for kb in persisted_kbs:
+                self._kbs[(kb.tenant_id, kb.kb_id)] = kb
+
+            # 3. Hydrate persisted chunks & reconstruct DocumentEnvelopes from VectorStore
             all_chunks = self.vector_store.list_all_chunks()
             chunks_by_doc: dict[str, list[CompiledChunk]] = {}
             for ch in all_chunks:
@@ -291,12 +455,15 @@ class KnowledgeEngine:
                 first = doc_chunks[0]
                 meta = dict(first.metadata or {})
                 source = first.source or str(meta.get("source") or "persisted")
+                kb_id = normalize_kb_id(first.kb_id or str(meta.get("kb_id") or DEFAULT_KB_ID))
                 raw_content = "\n\n".join(c.text for c in doc_chunks)
                 envelope = DocumentEnvelope(
                     doc_id=first.doc_id,
                     doc_family=first.doc_family,
                     source=source,
                     tenant_id=first.tenant_id,
+                    kb_id=kb_id,
+                    source_format=str(meta.get("source_format") or ""),
                     acl_scopes=list(first.acl_scopes),
                     version=first.version,
                     effective_at=first.effective_at,
@@ -305,9 +472,12 @@ class KnowledgeEngine:
                     raw_content=raw_content,
                     metadata=meta,
                 )
+                self._ensure_kb_registered(envelope.tenant_id, DEFAULT_KB_ID, persist=False)
+                self._ensure_kb_registered(envelope.tenant_id, envelope.kb_id, persist=False)
                 self._docs[doc_id] = envelope
                 self._doc_chunk_ids[doc_id] = [c.chunk_id for c in doc_chunks]
                 for ch in doc_chunks:
+                    ch.kb_id = kb_id
                     self._chunks[ch.chunk_id] = ch
                 self.governance._docs[doc_id] = envelope
                 self.governance._chunks_by_doc[doc_id] = doc_chunks
@@ -320,6 +490,9 @@ class KnowledgeEngine:
             self._hydrated_docs = len(self._docs)
             self._hydrated_chunks = len(self._chunks)
             self._hydrated_ontology_terms = len(persisted_terms)
+            self._hydrated_kbs = len(persisted_kbs)
+            self._hydrated_memories = self.memory_engine.hydrate_from_stores()
+            self._hydrated_skills = self.skill_engine.hydrate_from_stores()
             return self.hydration_status()
 
     def hydration_status(self) -> dict[str, int]:
@@ -328,10 +501,15 @@ class KnowledgeEngine:
                 "hydrated_docs": self._hydrated_docs,
                 "hydrated_chunks": self._hydrated_chunks,
                 "hydrated_ontology_terms": self._hydrated_ontology_terms,
+                "hydrated_kbs": self._hydrated_kbs,
+                "hydrated_memories": self._hydrated_memories,
+                "hydrated_skills": self._hydrated_skills,
             }
 
     def close(self) -> None:
         with self._lock:
+            self.skill_engine.close()
+            self.memory_engine.close()
             self.vector_store.close()
             self.graph_store.close()
 
@@ -377,11 +555,16 @@ class KnowledgeEngine:
             raise ValueError("tenant_id is required")
 
         with self._lock:
+            self._ensure_kb_registered(envelope.tenant_id, DEFAULT_KB_ID, persist=False)
+            if envelope.kb_id != DEFAULT_KB_ID and (envelope.tenant_id, envelope.kb_id) not in self._kbs:
+                self._ensure_kb_registered(envelope.tenant_id, envelope.kb_id, persist=True)
+
             existing = self._docs.get(envelope.doc_id)
             if (
                 existing is not None
                 and existing.content_hash == envelope.content_hash
                 and existing.tenant_id == envelope.tenant_id
+                and existing.kb_id == envelope.kb_id
                 and existing.acl_scopes == envelope.acl_scopes
                 and existing.version == envelope.version
                 and existing.doc_family == envelope.doc_family
@@ -392,6 +575,7 @@ class KnowledgeEngine:
                 return {
                     "status": "unchanged",
                     "doc_id": envelope.doc_id,
+                    "kb_id": envelope.kb_id,
                     "content_hash": envelope.content_hash,
                     "chunk_count": len(self._doc_chunk_ids.get(envelope.doc_id, [])),
                     "lifecycle_status": self.governance.get_document_status(envelope.doc_id) or "active",
@@ -399,11 +583,13 @@ class KnowledgeEngine:
 
             before_gov = self._snapshot_tenant_governance(envelope.tenant_id)
 
+            # Parse/validate before mutating indexes so malformed uploads never delete prior state
+            chunks = self.parser.compile_document(envelope)
+
             # Remove previous version of same doc_id if replacing in-place
             if existing is not None:
                 self._remove_doc_indexes(existing.tenant_id, existing.doc_id)
 
-            chunks = self.parser.compile_document(envelope)
             entities = self.ontology_builder.index_document(envelope, chunks)
             self._docs[envelope.doc_id] = envelope
             self._doc_chunk_ids[envelope.doc_id] = [c.chunk_id for c in chunks]
@@ -422,6 +608,7 @@ class KnowledgeEngine:
             return {
                 "status": "upserted",
                 "doc_id": envelope.doc_id,
+                "kb_id": envelope.kb_id,
                 "content_hash": envelope.content_hash,
                 "chunk_count": len(chunks),
                 "entities": entities,
@@ -512,22 +699,41 @@ class KnowledgeEngine:
                 fallback_reason=gen.fallback_reason,
             )
 
-    def list_documents(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+    def list_documents(
+        self,
+        tenant_id: str | None = None,
+        *,
+        kb_id: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        norm_kb = normalize_kb_id(kb_id) if kb_id is not None and kb_id.strip() != "" else None
+        norm_status = status.strip().lower() if status and status.strip() else None
         with self._lock:
             items = []
             for doc in self._docs.values():
                 if tenant_id and doc.tenant_id != tenant_id:
+                    continue
+                doc_kb = doc.kb_id or DEFAULT_KB_ID
+                if norm_kb is not None and doc_kb != norm_kb:
+                    continue
+                lifecycle = self.governance.get_document_status(doc.doc_id) or "active"
+                if norm_status and norm_status != "all" and lifecycle != norm_status:
                     continue
                 items.append(
                     {
                         "doc_id": doc.doc_id,
                         "doc_family": doc.doc_family,
                         "tenant_id": doc.tenant_id,
+                        "kb_id": doc_kb,
+                        "source": doc.source,
+                        "source_format": doc.source_format or str(doc.metadata.get("source_format") or "md"),
+                        "effective_at": doc.effective_at,
+                        "expires_at": doc.expires_at,
                         "version": doc.version,
                         "content_hash": doc.content_hash,
                         "chunk_count": len(self._doc_chunk_ids.get(doc.doc_id, [])),
                         "acl_scopes": list(doc.acl_scopes),
-                        "lifecycle_status": self.governance.get_document_status(doc.doc_id) or "active",
+                        "lifecycle_status": lifecycle,
                         "conflict_doc_ids": self.governance.get_conflicts(doc.doc_id),
                     }
                 )
@@ -539,6 +745,8 @@ class KnowledgeEngine:
             return {
                 "embedder": self.embedder.backend_info(),
                 "vector_store": self.vector_store.backend_info(),
+                "memory_store": self.memory_engine.vector_store.backend_info(),
+                "skill_store": self.skill_engine.vector_store.backend_info(),
                 "graph_store": self.graph_store.backend_info(),
                 "reranker": self.reranker.backend_info(),
                 "generator": self.synthesizer.backend_info(),
@@ -560,6 +768,9 @@ class KnowledgeEngine:
                 "hydrated_docs": self._hydrated_docs,
                 "hydrated_chunks": self._hydrated_chunks,
                 "hydrated_ontology_terms": self._hydrated_ontology_terms,
+                "hydrated_kbs": self._hydrated_kbs,
+                "hydrated_memories": self._hydrated_memories,
+                "hydrated_skills": self._hydrated_skills,
                 "lifecycle_counts": self.governance.summarize_statuses(chunks),
                 "graph": self.graph_store.stats(tenant_id=tenant_id),
                 "backends": self.backend_status(),
@@ -583,6 +794,9 @@ class KnowledgeEngine:
                 "hydrated_docs": hydration["hydrated_docs"],
                 "hydrated_chunks": hydration["hydrated_chunks"],
                 "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
+                "hydrated_kbs": hydration["hydrated_kbs"],
+                "hydrated_memories": hydration["hydrated_memories"],
+                "hydrated_skills": hydration["hydrated_skills"],
                 "hydration": hydration,
                 "corpus": {
                     "documents": len(docs),

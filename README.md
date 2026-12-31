@@ -1,11 +1,15 @@
-# Know AI — Enterprise Knowledge Intelligence Platform (Phase 1 + Phase 2A + Phase 2B)
+# Know AI — Enterprise Unified Context Platform (Knowledge + Memory + Skills)
 
-**Know AI** is an enterprise Knowledge Intelligence Platform modeled on Volcengine **veKnow**'s 4-layer architecture, implemented as a Go + Python dual-service system with a Vite + React + TypeScript Web Debugging & Evaluation Console (`apps/web`).
+**Know AI** is an enterprise Unified Context Platform modeled on Volcengine **veKnow**'s 4-layer architecture and extended into a three-pillar Agent Context OS (**Knowledge Bases + Layered Agent Memory + ACL-Gated Skills**), implemented as a Go + Python dual-service system with a 7-view Vite + React + TypeScript Web Console (`apps/web`).
 
 - **Phase 1 Offline Mode (Default)**: Zero external dependencies (`EVENT_BUS_BACKEND=memory`, `VECTOR_STORE_BACKEND=memory`, `GRAPH_STORE_BACKEND=memory`, `RERANKER_BACKEND=deterministic`) for fast, deterministic CI, unit tests, E2E, and Golden Dataset ablations.
 - **Phase 2A Production Stack (Switchable)**: Real **Apache Kafka (KRaft)** incremental event bus with consumer groups and DLQ, **Milvus Standalone** vector store (`COSINE` index, strict tenant/ACL/lifecycle filters), and **Neo4j Community** graph store (Cypher 1–2 hop traversal & tenant-scoped constraints), orchestrated via `deploy/docker-compose.yml`.
-- **Phase 2B Neural Cross-Encoder & Web Console**: Real neural Cross-Encoder (`RERANKER_BACKEND=cross-encoder`, `CROSS_ENCODER_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2`) evaluated across `B0..B4` on Golden Dataset v1 (`reports/ablation_v2.{json,md}`), plus an interactive 4-view Web Debugging & Evaluation Console (`apps/web`) verified with real headless Google Chrome E2E.
+- **Phase 2B Neural Cross-Encoder & Web Console**: Real neural Cross-Encoder (`RERANKER_BACKEND=cross-encoder`, `CROSS_ENCODER_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2`) evaluated across `B0..B4` on Golden Dataset v1 (`reports/ablation_v2.{json,md}`).
 - **Wave 2A/2B Production Hardening**: Cold-restart auto-hydration across Milvus, Neo4j (`:OntologyTerm` persistence), Python `KnowledgeEngine`, and Go `IndexState`; stdlib HS256 JWT authentication & strict RBAC/ACL hardening (eliminating wildcard `"*"` bypasses); real multilingual semantic embeddings (`EMBEDDER_BACKEND=sentence-transformers`, `EMBEDDING_MODEL=intfloat/multilingual-e5-small`, 384d) benchmarked across `B0..B7` (`reports/ablation_v3.{json,md}`); and OpenAI-compatible Grounded LLM synthesis (`GENERATOR_BACKEND=openai-compatible`, e.g. `LLM_MODEL=deepseek-flash`) protected by an Abstention-first post-generation citation verification guardrail with automatic extractive fallback.
+- **Phase 3A/3B/3C Unified Context Platform**:
+  - **Multi-KB Spaces & Real Document Upload (3A)**: Tenant-scoped Knowledge Base spaces (`/v1/kbs*`), `.md`/`.txt`/`.csv` (header-preserved table chunking)/`.json` ingestion routed through the real EventBus, Neo4j `:KnowledgeBase` persistence, cascade deletion, and KB-scoped hybrid retrieval.
+  - **Layered Agent Memory Engine (3B)**: Strictly `(tenant_id, user_id)` JWT `sub`-isolated `episodic`/`semantic`/`profile` memories (`/v1/memories*`) stored in dedicated Milvus `knowai_memories` & Neo4j `:Memory` nodes with idempotent dedup, canonical `memory_key` preference superseding, hybrid lexical + vector + exponential recency decay + importance search, TTL expiration + episodic rollup consolidation, explicit forgetting, and offline benchmark (`reports/memory_eval_v1.{json,md}`).
+  - **Skill Registry (`SKILL.md`), ACL-Filtered Intent Router & Unified Context Assembler (3C)**: Data-only `SKILL.md` registry (`/v1/skills*`) persisted in dedicated Milvus `knowai_skills` & Neo4j `:Skill` nodes with trigger + lexical + vector routing and an abstention gate, plus `/v1/context/assemble` orchestrating Knowledge + Memory + Skills under strict deterministic `token_budget` enforcement (`reports/skill_eval_v1.{json,md}`), surfaced across a **7-view Web Console**.
 
 ## Architecture Overview
 
@@ -87,6 +91,12 @@ HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.
 
 # Full Wave 2B B0..B7 with intfloat/multilingual-e5-small (384d) + neural Cross-Encoder -> reports/ablation_v3.{json,md}
 HF_ENDPOINT=https://hf-mirror.com PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_ablation --include-semantic --include-neural
+
+# Phase 3B Layered Memory benchmark -> reports/memory_eval_v1.{json,md}
+PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_memory_eval
+
+# Phase 3C Skill Routing & Context Assembly benchmark -> reports/skill_eval_v1.{json,md}
+PYTHONPATH=. .venv/bin/python -m know_ai.eval.run_skill_eval
 ```
 
 ### 4. End-to-End Verification Suites
