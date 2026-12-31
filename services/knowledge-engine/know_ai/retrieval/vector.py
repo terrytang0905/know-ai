@@ -309,6 +309,7 @@ class VectorStore(ABC):
         tenant_id: str | None = None,
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
+        kb_ids: list[str] | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         ...
 
@@ -365,13 +366,17 @@ class InMemoryVectorStore(VectorStore):
         tenant_id: str | None = None,
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
+        kb_ids: list[str] | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or not self._chunks:
             return []
+        kb_filter = {k.strip() for k in (kb_ids or []) if k and k.strip()}
         q_vec = self.embedder.embed_query(query)
         scored: list[tuple[CompiledChunk, float]] = []
         for cid, ch in self._chunks.items():
             if tenant_id is not None and ch.tenant_id != tenant_id:
+                continue
+            if kb_filter and (ch.kb_id or "default") not in kb_filter:
                 continue
             if acl_scopes is not None and ch.acl_scopes:
                 user_scopes = {s.strip() for s in acl_scopes if s and s.strip() and s.strip() != "*"}
@@ -388,10 +393,6 @@ class InMemoryVectorStore(VectorStore):
                 scored.append((ch, sim))
         scored.sort(key=lambda item: (-item[1], item[0].chunk_id))
         return scored[:top_k]
-
-    def list_all_chunks(self) -> list[CompiledChunk]:
-        """Return all persisted chunks for cold-restart hydration."""
-        return []
 
     def backend_info(self) -> dict[str, Any]:
         return {

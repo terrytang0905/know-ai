@@ -7,7 +7,15 @@ from collections import defaultdict, deque
 import re
 from typing import Any
 
-from know_ai.models import CompiledChunk, DocumentEnvelope, EntityNode, RelationEdge, VALID_RELATION_TYPES
+from know_ai.models import (
+    CompiledChunk,
+    DEFAULT_KB_ID,
+    DocumentEnvelope,
+    EntityNode,
+    KnowledgeBase,
+    RelationEdge,
+    VALID_RELATION_TYPES,
+)
 from know_ai.text import extract_code_identifiers, normalize_entity_key
 
 _DIRECTIVE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -33,7 +41,14 @@ class GraphStore(ABC):
         ...
 
     @abstractmethod
-    def link_chunk_entities(self, tenant_id: str, doc_id: str, chunk_id: str, entity_ids: list[str]) -> None:
+    def link_chunk_entities(
+        self,
+        tenant_id: str,
+        doc_id: str,
+        chunk_id: str,
+        entity_ids: list[str],
+        kb_id: str = DEFAULT_KB_ID,
+    ) -> None:
         ...
 
     @abstractmethod
@@ -115,6 +130,46 @@ class GraphStore(ABC):
         """Load persisted ontology terms/aliases for cold-restart hydration."""
         return []
 
+    def upsert_kb(self, kb: KnowledgeBase) -> None:
+        """Persist a tenant-scoped KnowledgeBase space."""
+        return None
+
+    def delete_kb(self, tenant_id: str, kb_id: str) -> None:
+        """Remove a persisted KnowledgeBase space."""
+        return None
+
+    def list_kbs(self, tenant_id: str | None = None) -> list[KnowledgeBase]:
+        """Load persisted KnowledgeBase spaces for cold-restart hydration."""
+        return []
+
+    def upsert_memory(self, item: dict[str, Any]) -> None:
+        """Persist a tenant+user-scoped :Memory node."""
+        return None
+
+    def link_memory_supersedes(self, tenant_id: str, user_id: str, newer_memory_id: str, older_memory_id: str) -> None:
+        """Link (:Memory)-[:SUPERSEDES]->(:Memory) lineage."""
+        return None
+
+    def delete_memory(self, tenant_id: str, user_id: str, memory_id: str) -> None:
+        """Delete a persisted :Memory node."""
+        return None
+
+    def list_memories(self, tenant_id: str | None = None, user_id: str | None = None) -> list[dict[str, Any]]:
+        """Load persisted :Memory nodes for cold-restart hydration."""
+        return []
+
+    def upsert_skill(self, item: dict[str, Any]) -> None:
+        """Persist a tenant-scoped :Skill node."""
+        return None
+
+    def delete_skill(self, tenant_id: str, skill_id: str) -> None:
+        """Delete a persisted :Skill node."""
+        return None
+
+    def list_skills(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        """Load persisted :Skill nodes for cold-restart hydration."""
+        return []
+
     def backend_info(self) -> dict[str, Any]:
         return {"backend": "memory", "status": "ok"}
 
@@ -138,6 +193,78 @@ class InMemoryGraphStore(GraphStore):
         self._doc_chunks: dict[tuple[str, str], set[str]] = defaultdict(set)
         # (tenant_id, entity_id) -> normalized ontology term dict
         self._ontology_terms: dict[tuple[str, str], dict[str, Any]] = {}
+        # (tenant_id, kb_id) -> KnowledgeBase
+        self._kbs: dict[tuple[str, str], KnowledgeBase] = {}
+        # (tenant_id, user_id, memory_id) -> memory dict
+        self._memories: dict[tuple[str, str, str], dict[str, Any]] = {}
+        # list of (tenant_id, user_id, newer_id, older_id)
+        self._memory_supersedes: set[tuple[str, str, str, str]] = set()
+        # (tenant_id, skill_id) -> skill dict
+        self._skills: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def upsert_skill(self, item: dict[str, Any]) -> None:
+        tid = str(item.get("tenant_id") or "").strip()
+        sid = str(item.get("skill_id") or "").strip()
+        if tid and sid:
+            self._skills[(tid, sid)] = dict(item)
+
+    def delete_skill(self, tenant_id: str, skill_id: str) -> None:
+        self._skills.pop((tenant_id, skill_id), None)
+
+    def list_skills(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for (tid, _), item in sorted(self._skills.items()):
+            if tenant_id is not None and tid != tenant_id:
+                continue
+            out.append(dict(item))
+        return out
+
+    def upsert_memory(self, item: dict[str, Any]) -> None:
+        tid = str(item.get("tenant_id") or "").strip()
+        uid = str(item.get("user_id") or "").strip()
+        mid = str(item.get("memory_id") or "").strip()
+        if tid and uid and mid:
+            self._memories[(tid, uid, mid)] = dict(item)
+
+    def link_memory_supersedes(self, tenant_id: str, user_id: str, newer_memory_id: str, older_memory_id: str) -> None:
+        if tenant_id and user_id and newer_memory_id and older_memory_id:
+            self._memory_supersedes.add((tenant_id, user_id, newer_memory_id, older_memory_id))
+
+    def delete_memory(self, tenant_id: str, user_id: str, memory_id: str) -> None:
+        self._memories.pop((tenant_id, user_id, memory_id), None)
+        self._memory_supersedes = {
+            edge
+            for edge in self._memory_supersedes
+            if not (
+                edge[0] == tenant_id
+                and edge[1] == user_id
+                and (edge[2] == memory_id or edge[3] == memory_id)
+            )
+        }
+
+    def list_memories(self, tenant_id: str | None = None, user_id: str | None = None) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for (tid, uid, _), item in sorted(self._memories.items()):
+            if tenant_id is not None and tid != tenant_id:
+                continue
+            if user_id is not None and uid != user_id:
+                continue
+            out.append(dict(item))
+        return out
+
+    def upsert_kb(self, kb: KnowledgeBase) -> None:
+        self._kbs[(kb.tenant_id, kb.kb_id)] = KnowledgeBase.from_dict(kb.to_dict())
+
+    def delete_kb(self, tenant_id: str, kb_id: str) -> None:
+        self._kbs.pop((tenant_id, kb_id), None)
+
+    def list_kbs(self, tenant_id: str | None = None) -> list[KnowledgeBase]:
+        out: list[KnowledgeBase] = []
+        for (t_id, _), kb in sorted(self._kbs.items()):
+            if tenant_id is not None and t_id != tenant_id:
+                continue
+            out.append(KnowledgeBase.from_dict(kb.to_dict()))
+        return out
 
     def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
         for item in terms:
@@ -225,7 +352,14 @@ class InMemoryGraphStore(GraphStore):
                 return
         edges.append(edge)
 
-    def link_chunk_entities(self, tenant_id: str, doc_id: str, chunk_id: str, entity_ids: list[str]) -> None:
+    def link_chunk_entities(
+        self,
+        tenant_id: str,
+        doc_id: str,
+        chunk_id: str,
+        entity_ids: list[str],
+        kb_id: str = DEFAULT_KB_ID,
+    ) -> None:
         self._doc_chunks[(tenant_id, doc_id)].add(chunk_id)
         for eid in entity_ids:
             self._entity_chunks[(tenant_id, eid)].add(chunk_id)
@@ -411,26 +545,6 @@ class InMemoryGraphStore(GraphStore):
         edges.sort(key=lambda item: (item["source_id"], item["relation"], item["target_id"]))
         return {"nodes": nodes, "edges": edges[:limit_edges]}
 
-    def upsert_ontology_terms(self, tenant_id: str, terms: list[dict[str, Any]]) -> None:
-        for item in terms:
-            name = str(item["name"]).strip()
-            eid = str(item.get("entity_id") or name).strip()
-            etype = str(item.get("entity_type") or "Entity").strip()
-            aliases = [str(a).strip() for a in (item.get("aliases") or []) if str(a).strip()]
-            self.upsert_entity(
-                EntityNode(
-                    entity_id=eid,
-                    name=name,
-                    entity_type=etype,
-                    aliases=aliases,
-                    tenant_id=tenant_id,
-                )
-            )
-
-    def load_ontology_terms(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
-        """Load persisted ontology terms/aliases for cold-restart hydration."""
-        return []
-
     def backend_info(self) -> dict[str, Any]:
         st = self.stats()
         return {
@@ -588,7 +702,13 @@ class OntologyGraphBuilder:
                 if bt in doc_entities and bt not in chunk_ents:
                     chunk_ents.append(bt)
             chunk.entities = chunk_ents
-            self.store.link_chunk_entities(tenant_id, doc_id, chunk.chunk_id, chunk_ents)
+            self.store.link_chunk_entities(
+                tenant_id,
+                doc_id,
+                chunk.chunk_id,
+                chunk_ents,
+                kb_id=chunk.kb_id,
+            )
 
         return sorted(doc_entities)
 

@@ -95,8 +95,12 @@ class HybridRetrievalPipeline:
         latency = LatencyBreakdown()
         t_start = time.perf_counter()
 
+        kb_filter = {k.strip() for k in (req.kb_ids or []) if k and k.strip()}
+
         def predicate(ch: CompiledChunk) -> bool:
             if not is_chunk_authorized(ch, req.tenant_id, req.acl_scopes):
+                return False
+            if kb_filter and (ch.kb_id or "default") not in kb_filter:
                 return False
             if cfg.enable_version_governance and not req.include_deprecated:
                 if ch.lifecycle_status in {"deprecated", "expired"}:
@@ -129,6 +133,7 @@ class HybridRetrievalPipeline:
                 tenant_id=req.tenant_id,
                 acl_scopes=req.acl_scopes,
                 include_deprecated=(not cfg.enable_version_governance or req.include_deprecated),
+                kb_ids=sorted(kb_filter) if kb_filter else None,
             )
             latency.vector_ms = (time.perf_counter() - t0) * 1000.0
             for ch, score in vec_hits:

@@ -1,8 +1,13 @@
-# Know AI — System Architecture & Engineering Specification (Phase 1 + Phase 2A)
+# Know AI — System Architecture & Engineering Specification (Unified Context Platform)
 
-## 1. Mapping Volcengine veKnow's 4-Layer Architecture to Go + Python
+## 1. Mapping Volcengine veKnow's 4-Layer Architecture & Phase 3 Unified Context Pillars
 
-Know AI separates **high-concurrency control-plane / incremental synchronization** (Go `services/gateway-sync`) from **knowledge compilation, graph modeling, hybrid retrieval, cross-encoder reranking, and evaluation** (Python `services/knowledge-engine`).
+Know AI separates **high-concurrency control-plane, JWT/RBAC auth, and incremental synchronization** (Go `services/gateway-sync`) from **knowledge compilation, graph modeling, hybrid retrieval, layered agent memory, ACL-gated skill routing, token-budgeted context assembly, and evaluation** (Python `services/knowledge-engine`).
+
+In Phase 3, Know AI unifies three strictly namespace-isolated pillars behind a single `/v1/context/assemble` orchestrator:
+1. **Knowledge Bases (`knowai_chunks` + Neo4j `:Entity`/`:Chunk`/`:KnowledgeBase`/`:OntologyTerm`)**: Multi-KB tenant spaces, `.md`/`.txt`/`.csv`/`.json` real uploads routed through Kafka/Memory EventBus, hybrid BM25+Vector+Graph retrieval, version governance, and grounded citations.
+2. **Layered Agent Memory (`knowai_memories` + Neo4j `:Memory` + `:SUPERSEDES`)**: Strictly `(tenant_id, user_id)` JWT `sub`-isolated `episodic`, `semantic`, and `profile` memories with idempotent dedup, canonical key superseding, hybrid lexical+vector+decay+importance search, TTL consolidation, and explicit forgetting.
+3. **ACL-Gated Skills (`knowai_skills` + Neo4j `:Skill`)**: Retrievable, data-only `SKILL.md` instruction packages (zero arbitrary code execution) routed via trigger + lexical + dense vector matching with an abstention gate and strict ACL enforcement (no `"*"` wildcard).
 
 Every external storage/messaging dependency is abstracted behind clean interfaces so the platform switches seamlessly between **Phase 1 zero-dependency offline mode** (default) and **Phase 2A live production infrastructure** (Kafka + Milvus + Neo4j) via environment variables.
 
@@ -62,7 +67,7 @@ Upstream Sources (Confluence / Git / Policy Portal / Runbooks)
 | Component | Env Variable | Default (Phase 1) | Phase 2A / 2B Value | Connection / Model Env Vars |
 | --- | --- | --- | --- | --- |
 | Go EventBus | `EVENT_BUS_BACKEND` | `memory` | `kafka` | `KAFKA_BROKERS`, `KAFKA_TOPIC_SYNC` (`knowai.docs.sync`), `KAFKA_TOPIC_DLQ` (`knowai.docs.dlq`), `KAFKA_CONSUMER_GROUP` (`knowai-gateway-sync`) |
-| Python VectorStore | `VECTOR_STORE_BACKEND` | `memory` | `milvus` | `MILVUS_URI` (`http://127.0.0.1:19530`), `MILVUS_COLLECTION` (`knowai_chunks`), `MILVUS_METRIC_TYPE` (`COSINE`) |
+| Python VectorStore | `VECTOR_STORE_BACKEND` | `memory` | `milvus` | `MILVUS_URI` (`http://127.0.0.1:19530`), `MILVUS_COLLECTION` (`knowai_chunks`), `MILVUS_MEMORY_COLLECTION` (`knowai_memories`), `MILVUS_SKILL_COLLECTION` (`knowai_skills`), `MILVUS_METRIC_TYPE` (`COSINE`) |
 | Python GraphStore | `GRAPH_STORE_BACKEND` | `memory` | `neo4j` | `NEO4J_URI` (`bolt://127.0.0.1:7687`), `NEO4J_USER` (`neo4j`), `NEO4J_PASSWORD` |
 | Python Embedder | `EMBEDDER_BACKEND` | `deterministic` (256d) | `sentence-transformers` (384d) | `EMBEDDING_MODEL` (`intfloat/multilingual-e5-small`), `EMBEDDING_DEVICE` (`cpu`) |
 | Python Reranker | `RERANKER_BACKEND` | `deterministic` | `cross-encoder` | `CROSS_ENCODER_MODEL` (`cross-encoder/ms-marco-MiniLM-L-6-v2`), `CROSS_ENCODER_DEVICE` (`cpu`) |
@@ -108,8 +113,11 @@ Shared identically between Go (`internal/model/types.go`) and Python (`know_ai/m
 - **Python Knowledge Engine (`services/knowledge-engine`)**:
   - `GET /healthz`, `GET /internal/stats`, `GET /internal/documents`, `GET /internal/overview`, `GET /internal/corpus/samples`, `GET /internal/eval/ablations`
   - `POST /internal/compile_upsert`, `POST /internal/delete`, `POST /internal/query`, `POST /internal/ontology`
+  - `GET /v1/kbs`, `POST /v1/kbs`, `DELETE /v1/kbs/{kb_id}`, `GET /v1/kbs/{kb_id}/documents`, `POST /v1/kbs/{kb_id}/documents/upload` (JSON/base64/multipart -> EventBus), `DELETE /v1/kbs/{kb_id}/documents/{doc_id}`: Phase 3A Multi-KB & real document upload APIs.
+  - `POST /v1/memories`, `GET /v1/memories`, `POST /v1/memories/search`, `POST /v1/memories/consolidate`, `DELETE /v1/memories/{memory_id}`: Phase 3B Layered Agent Memory APIs pinned strictly to verified JWT `(tenant_id, sub)`.
+  - `POST /v1/skills`, `GET /v1/skills`, `DELETE /v1/skills/{skill_id}`, `POST /v1/skills/route`, `POST /v1/context/assemble`: Phase 3C ACL-gated `SKILL.md` registry, intent router, and unified token-budgeted Context Assembler.
 - **Web Debugging & Evaluation Console (`apps/web`)**:
-  - Vite + React 19 + TypeScript dashboard with 4 views: Retrieval & Grounding Workbench, Incremental Sync & Reconcile Console, Knowledge Compiler & Ontology Graph Explorer (interactive SVG), and Golden Dataset Ablation Dashboard (`B0..B4` table + SVG charts + language breakdown).
+  - Vite + React 19 + TypeScript dashboard with 7 views: Retrieval & Grounding Workbench (with KB selector), Incremental Sync & Reconcile Console, Knowledge Compiler & Ontology Graph Explorer, Golden Dataset Ablation Dashboard (`B0..B7`), Knowledge Bases Manager, Layered Memory Console, and Skills & Unified Context Assembler.
 
 ## 4. Storage Adapter Guarantees (Milvus & Neo4j)
 

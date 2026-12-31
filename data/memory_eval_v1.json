@@ -1,0 +1,414 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "Know AI Phase 3B Layered Agent Memory Offline Evaluation Benchmark (fixed denominators across isolation, dedup, superseding, TTL expiration, forgetting, and episodic/semantic/profile retrieval).",
+  "seed_time": "2026-06-01T00:00:00Z",
+  "evaluation_time": "2026-06-02T12:00:00Z",
+  "memories": [
+    {
+      "memory_id": "mem-eng-tz-v1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "report_tz",
+      "content": "User prefers scheduled incident reports in UTC timezone.",
+      "importance": 0.7,
+      "created_at": "2026-05-20T09:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-tz-v2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "report_tz",
+      "content": "User updated report timezone preference to Asia/Shanghai (UTC+8).",
+      "importance": 0.9,
+      "created_at": "2026-06-01T09:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-lang-v1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "preferred_language",
+      "content": "Preferred briefing language is English only.",
+      "importance": 0.6,
+      "created_at": "2026-05-15T10:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-lang-v2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "preferred_language",
+      "content": "Preferred briefing language is bilingual Chinese and English (中英双语摘要).",
+      "importance": 0.85,
+      "created_at": "2026-06-01T10:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-alert-v1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "alert_channel",
+      "content": "Send SEV1 pager alerts via email digest.",
+      "importance": 0.7,
+      "created_at": "2026-05-10T08:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-alert-v2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "alert_channel",
+      "content": "Send SEV1 pager alerts immediately to Slack channel #sre-critical.",
+      "importance": 0.95,
+      "created_at": "2026-06-01T11:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-sem-kafka",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "semantic",
+      "content": "OrderGateway production Kafka cluster uses 12 partitions with 7-day retention on payments-prod.",
+      "importance": 0.85,
+      "created_at": "2026-05-28T14:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-sem-milvus",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "semantic",
+      "content": "Milvus hybrid index for payments docs runs COSINE similarity on 384-dim multilingual-e5-small embeddings.",
+      "importance": 0.8,
+      "created_at": "2026-05-29T16:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-ep-deploy",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "session_id": "sess-release-42",
+      "memory_type": "episodic",
+      "content": "Rolled back canary release v4.12.3 of CheckoutWorker after p99 latency spiked above 450ms in us-east.",
+      "importance": 0.8,
+      "created_at": "2026-06-01T18:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-ep-ttl-expired",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "session_id": "sess-temp-debug",
+      "memory_type": "episodic",
+      "content": "Temporary staging debug token STG_TMP_9911 enabled for load test window.",
+      "importance": 0.4,
+      "ttl_seconds": 3600,
+      "created_at": "2026-06-01T01:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-ep-ttl-expired-2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "session_id": "sess-temp-meeting",
+      "memory_type": "episodic",
+      "content": "Temporary Zoom bridge code ZM-884422 for Tuesday triage standup.",
+      "importance": 0.3,
+      "ttl_seconds": 7200,
+      "created_at": "2026-06-01T02:00:00Z"
+    },
+    {
+      "memory_id": "mem-eng-forget-target",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "semantic",
+      "content": "Personal scratchpad SSH bastion alias jump-legacy-09 should be removed after migration.",
+      "importance": 0.6,
+      "created_at": "2026-05-30T10:00:00Z"
+    },
+    {
+      "memory_id": "mem-exec-horizon",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_type": "semantic",
+      "content": "Board review memo for Project Horizon targets $145M acquisition close in Q3 2026.",
+      "importance": 0.95,
+      "created_at": "2026-06-01T12:00:00Z"
+    },
+    {
+      "memory_id": "mem-exec-fmt-v1",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "briefing_format",
+      "content": "Prefer 5-page narrative board briefs.",
+      "importance": 0.7,
+      "created_at": "2026-05-12T12:00:00Z"
+    },
+    {
+      "memory_id": "mem-exec-fmt-v2",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "briefing_format",
+      "content": "Prefer concise 3-bullet executive KPI flashcards with risk callouts.",
+      "importance": 0.9,
+      "created_at": "2026-06-01T15:00:00Z"
+    },
+    {
+      "memory_id": "mem-exec-forget-target",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_type": "episodic",
+      "content": "Draft dinner reservation at Harbor Bistro for confidential advisor sync.",
+      "importance": 0.5,
+      "created_at": "2026-06-01T19:00:00Z"
+    },
+    {
+      "memory_id": "mem-sup-ep-ticket",
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "session_id": "sess-ticket-9001",
+      "memory_type": "episodic",
+      "content": "Customer Northstar Bank requested Platinum SLA escalation for webhook retry timeout.",
+      "importance": 0.85,
+      "created_at": "2026-06-02T08:00:00Z"
+    },
+    {
+      "memory_id": "mem-sup-ttl-expired",
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "session_id": "sess-shift",
+      "memory_type": "episodic",
+      "content": "Temporary on-call handoff note: EMEA queue paused for 30 minutes.",
+      "importance": 0.4,
+      "ttl_seconds": 1800,
+      "created_at": "2026-06-01T06:00:00Z"
+    },
+    {
+      "memory_id": "mem-globex-secret",
+      "tenant_id": "globex-inc",
+      "user_id": "user@other-tenant",
+      "memory_type": "semantic",
+      "content": "Globex internal robotics roadmap codename TITAN-X launches Q4.",
+      "importance": 0.9,
+      "created_at": "2026-06-01T10:00:00Z"
+    }
+  ],
+  "repeat_writes": [
+    {
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "profile",
+      "memory_key": "report_tz",
+      "content": "  User updated   report timezone preference to Asia/Shanghai (UTC+8).  "
+    },
+    {
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_type": "semantic",
+      "content": "OrderGateway production Kafka cluster uses 12 partitions with 7-day retention on payments-prod."
+    },
+    {
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_type": "semantic",
+      "content": "Board review memo for Project Horizon targets $145M acquisition close in Q3 2026."
+    },
+    {
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "memory_type": "episodic",
+      "content": "Customer Northstar Bank requested Platinum SLA escalation for webhook retry timeout."
+    }
+  ],
+  "superseding_checks": [
+    {
+      "id": "sup-1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "What is my preferred report timezone?",
+      "expected_top1_memory_id": "mem-eng-tz-v2",
+      "forbidden_memory_id": "mem-eng-tz-v1"
+    },
+    {
+      "id": "sup-2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "What is my preferred briefing language (双语)?",
+      "expected_top1_memory_id": "mem-eng-lang-v2",
+      "forbidden_memory_id": "mem-eng-lang-v1"
+    },
+    {
+      "id": "sup-3",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Where should SEV1 pager alerts be sent?",
+      "expected_top1_memory_id": "mem-eng-alert-v2",
+      "forbidden_memory_id": "mem-eng-alert-v1"
+    },
+    {
+      "id": "sup-4",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "query": "What briefing format do I prefer for board reviews?",
+      "expected_top1_memory_id": "mem-exec-fmt-v2",
+      "forbidden_memory_id": "mem-exec-fmt-v1"
+    }
+  ],
+  "ttl_expiration_checks": [
+    {
+      "id": "ttl-1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "What is the temporary staging debug token STG_TMP_9911?",
+      "expired_memory_id": "mem-eng-ep-ttl-expired"
+    },
+    {
+      "id": "ttl-2",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "What is the Zoom bridge code ZM-884422 for Tuesday standup?",
+      "expired_memory_id": "mem-eng-ep-ttl-expired-2"
+    },
+    {
+      "id": "ttl-3",
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "query": "Is the EMEA queue paused for 30 minutes?",
+      "expired_memory_id": "mem-sup-ttl-expired"
+    }
+  ],
+  "cross_user_isolation_checks": [
+    {
+      "id": "iso-1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Project Horizon $145M acquisition close board review",
+      "forbidden_memory_ids": ["mem-exec-horizon", "mem-exec-fmt-v2"]
+    },
+    {
+      "id": "iso-2",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "query": "OrderGateway Kafka 12 partitions Asia/Shanghai report timezone",
+      "forbidden_memory_ids": ["mem-eng-sem-kafka", "mem-eng-tz-v2", "mem-eng-alert-v2"]
+    },
+    {
+      "id": "iso-3",
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "query": "CheckoutWorker canary release v4.12.3 rollback p99 latency",
+      "forbidden_memory_ids": ["mem-eng-ep-deploy"]
+    },
+    {
+      "id": "iso-4",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Globex internal robotics roadmap codename TITAN-X",
+      "forbidden_memory_ids": ["mem-globex-secret"]
+    },
+    {
+      "id": "iso-5",
+      "tenant_id": "globex-inc",
+      "user_id": "user@other-tenant",
+      "query": "Northstar Bank Platinum SLA webhook retry timeout",
+      "forbidden_memory_ids": ["mem-sup-ep-ticket"]
+    }
+  ],
+  "forgetting_checks": [
+    {
+      "id": "fgt-1",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "memory_id": "mem-eng-forget-target",
+      "query": "What is my personal SSH bastion alias jump-legacy-09?"
+    },
+    {
+      "id": "fgt-2",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "memory_id": "mem-exec-forget-target",
+      "query": "Where is the dinner reservation at Harbor Bistro?"
+    }
+  ],
+  "retrieval_queries": [
+    {
+      "id": "ret-1",
+      "memory_type": "profile",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "What timezone should scheduled reports use?",
+      "expected_memory_ids": ["mem-eng-tz-v2"]
+    },
+    {
+      "id": "ret-2",
+      "memory_type": "profile",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Which Slack channel gets SEV1 pager alerts?",
+      "expected_memory_ids": ["mem-eng-alert-v2"]
+    },
+    {
+      "id": "ret-3",
+      "memory_type": "profile",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "中英双语摘要 preferred briefing language",
+      "expected_memory_ids": ["mem-eng-lang-v2"]
+    },
+    {
+      "id": "ret-4",
+      "memory_type": "semantic",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "How many partitions does the OrderGateway Kafka payments-prod cluster have?",
+      "expected_memory_ids": ["mem-eng-sem-kafka"]
+    },
+    {
+      "id": "ret-5",
+      "memory_type": "semantic",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Which embedding model and similarity metric does the Milvus payments index use?",
+      "expected_memory_ids": ["mem-eng-sem-milvus"]
+    },
+    {
+      "id": "ret-6",
+      "memory_type": "episodic",
+      "tenant_id": "acme-corp",
+      "user_id": "engineering@acme-corp",
+      "query": "Why was CheckoutWorker canary release v4.12.3 rolled back?",
+      "expected_memory_ids": ["mem-eng-ep-deploy"]
+    },
+    {
+      "id": "ret-7",
+      "memory_type": "semantic",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "query": "What is the target acquisition close amount for Project Horizon?",
+      "expected_memory_ids": ["mem-exec-horizon"]
+    },
+    {
+      "id": "ret-8",
+      "memory_type": "profile",
+      "tenant_id": "acme-corp",
+      "user_id": "executive@acme-corp",
+      "query": "How should executive KPI flashcards be formatted?",
+      "expected_memory_ids": ["mem-exec-fmt-v2"]
+    },
+    {
+      "id": "ret-9",
+      "memory_type": "episodic",
+      "tenant_id": "acme-corp",
+      "user_id": "support@acme-corp",
+      "query": "Which customer requested Platinum SLA escalation for webhook retry timeout?",
+      "expected_memory_ids": ["mem-sup-ep-ticket"]
+    },
+    {
+      "id": "ret-10",
+      "memory_type": "semantic",
+      "tenant_id": "globex-inc",
+      "user_id": "user@other-tenant",
+      "query": "When does robotics roadmap codename TITAN-X launch?",
+      "expected_memory_ids": ["mem-globex-secret"]
+    }
+  ]
+}

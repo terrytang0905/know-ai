@@ -1,0 +1,219 @@
+{
+  "benchmark_version": "skill_eval_v1",
+  "dataset_version": "1.0.0",
+  "generated_at_utc": "2026-12-31T09:02:31Z",
+  "denominators": {
+    "registered_skills": 8,
+    "repeat_registrations": 4,
+    "routing_queries": 10,
+    "abstention_queries": 4,
+    "acl_leak_checks": 4,
+    "context_assembly_checks": 3
+  },
+  "metrics": {
+    "skill_top1_routing_accuracy": 1.0,
+    "skill_top3_routing_accuracy": 1.0,
+    "out_of_scope_abstention_accuracy": 1.0,
+    "unauthorized_acl_skill_leak_rate": 0.0,
+    "repeat_registration_duplicate_rate": 0.0,
+    "context_token_budget_compliance": 1.0,
+    "context_isolation_leak_count": 0,
+    "route_p50_latency_ms": 0.299,
+    "route_p95_latency_ms": 0.486,
+    "assemble_p50_latency_ms": 3.308,
+    "assemble_p95_latency_ms": 4.859
+  },
+  "details": {
+    "routing": [
+      {
+        "id": "rt-1",
+        "expected": "hsm-incident-triage",
+        "matched": [
+          "hsm-incident-triage"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.486
+      },
+      {
+        "id": "rt-2",
+        "expected": "hsm-incident-triage",
+        "matched": [
+          "hsm-incident-triage"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.447
+      },
+      {
+        "id": "rt-3",
+        "expected": "ma-deal-executive-review",
+        "matched": [
+          "ma-deal-executive-review"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.258
+      },
+      {
+        "id": "rt-4",
+        "expected": "data-retention-audit",
+        "matched": [
+          "data-retention-audit"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.245
+      },
+      {
+        "id": "rt-5",
+        "expected": "canary-rollback-runbook",
+        "matched": [
+          "canary-rollback-runbook"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.433
+      },
+      {
+        "id": "rt-6",
+        "expected": "customer-sla-escalation",
+        "matched": [
+          "customer-sla-escalation"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.25
+      },
+      {
+        "id": "rt-7",
+        "expected": "vendor-vpn-security-review",
+        "matched": [
+          "vendor-vpn-security-review"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.299
+      },
+      {
+        "id": "rt-8",
+        "expected": "kafka-dlq-recovery",
+        "matched": [
+          "kafka-dlq-recovery"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.418
+      },
+      {
+        "id": "rt-9",
+        "expected": "employee-onboarding-faq",
+        "matched": [
+          "employee-onboarding-faq"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.252
+      },
+      {
+        "id": "rt-10",
+        "expected": "canary-rollback-runbook",
+        "matched": [
+          "canary-rollback-runbook"
+        ],
+        "top1": true,
+        "top3": true,
+        "latency_ms": 0.431
+      }
+    ],
+    "abstention": [
+      {
+        "id": "abs-1",
+        "abstained": true,
+        "matched": [],
+        "passed": true
+      },
+      {
+        "id": "abs-2",
+        "abstained": true,
+        "matched": [],
+        "passed": true
+      },
+      {
+        "id": "abs-3",
+        "abstained": true,
+        "matched": [],
+        "passed": true
+      },
+      {
+        "id": "abs-4",
+        "abstained": true,
+        "matched": [],
+        "passed": true
+      }
+    ],
+    "acl_leaks": [
+      {
+        "id": "acl-1",
+        "leaked": [],
+        "passed": true
+      },
+      {
+        "id": "acl-2",
+        "leaked": [],
+        "passed": true
+      },
+      {
+        "id": "acl-3",
+        "leaked": [],
+        "passed": true
+      },
+      {
+        "id": "acl-4",
+        "leaked": [],
+        "passed": true
+      }
+    ],
+    "context_assembly": [
+      {
+        "id": "ctx-1",
+        "token_budget": 900,
+        "token_total": 371,
+        "truncated": false,
+        "within_budget": true,
+        "matched_skills": [
+          "hsm-incident-triage"
+        ],
+        "skill_leaked": false,
+        "memory_leaked": false,
+        "latency_ms": 4.859
+      },
+      {
+        "id": "ctx-2",
+        "token_budget": 180,
+        "token_total": 165,
+        "truncated": true,
+        "within_budget": true,
+        "matched_skills": [
+          "data-retention-audit"
+        ],
+        "skill_leaked": false,
+        "memory_leaked": false,
+        "latency_ms": 3.308
+      },
+      {
+        "id": "ctx-3",
+        "token_budget": 600,
+        "token_total": 283,
+        "truncated": false,
+        "within_budget": true,
+        "matched_skills": [
+          "ma-deal-executive-review"
+        ],
+        "skill_leaked": false,
+        "memory_leaked": false,
+        "latency_ms": 1.885
+      }
+    ]
+  }
+}

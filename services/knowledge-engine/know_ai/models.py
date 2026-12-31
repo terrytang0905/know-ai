@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import hashlib
+import re
 from typing import Any
 
+
+DEFAULT_KB_ID = "default"
+_KB_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 VALID_LIFECYCLE_STATUSES = {"active", "deprecated", "conflicted", "expired"}
 VALID_RELATION_TYPES = {
@@ -15,6 +20,79 @@ VALID_RELATION_TYPES = {
     "REQUIRES",
     "CONFLICTS_WITH",
 }
+
+
+def normalize_kb_id(kb_id: str | None) -> str:
+    """Validate and normalize a Knowledge Base space identifier (defaults to 'default')."""
+    raw = (kb_id or "").strip()
+    if not raw:
+        return DEFAULT_KB_ID
+    if not _KB_ID_RE.match(raw):
+        raise ValueError(
+            f"Invalid kb_id {raw!r}: must start with alphanumeric and contain only [a-zA-Z0-9._-] (max 64 chars)"
+        )
+    return raw
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class KnowledgeBase:
+    """Tenant-scoped Knowledge Base space metadata."""
+
+    kb_id: str
+    tenant_id: str
+    name: str
+    description: str = ""
+    default_acl_scopes: list[str] = field(default_factory=lambda: ["public"])
+    source_tags: list[str] = field(default_factory=list)
+    created_at: str = ""
+    updated_at: str = ""
+    status: str = "active"
+
+    def __post_init__(self) -> None:
+        self.kb_id = normalize_kb_id(self.kb_id)
+        self.tenant_id = self.tenant_id.strip()
+        self.name = (self.name or self.kb_id).strip()
+        self.description = (self.description or "").strip()
+        scopes = sorted({str(s).strip() for s in (self.default_acl_scopes or []) if str(s).strip() and str(s).strip() != "*"})
+        self.default_acl_scopes = scopes or ["public"]
+        self.source_tags = sorted({str(t).strip() for t in (self.source_tags or []) if str(t).strip()})
+        now = _utc_now_iso()
+        if not self.created_at:
+            self.created_at = now
+        if not self.updated_at:
+            self.updated_at = self.created_at
+        self.status = (self.status or "active").strip() or "active"
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "KnowledgeBase":
+        return cls(
+            kb_id=str(data.get("kb_id", "")),
+            tenant_id=str(data.get("tenant_id", "")),
+            name=str(data.get("name", "")),
+            description=str(data.get("description", "")),
+            default_acl_scopes=list(data.get("default_acl_scopes") or ["public"]),
+            source_tags=list(data.get("source_tags") or []),
+            created_at=str(data.get("created_at", "")),
+            updated_at=str(data.get("updated_at", "")),
+            status=str(data.get("status", "active")),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kb_id": self.kb_id,
+            "tenant_id": self.tenant_id,
+            "name": self.name,
+            "description": self.description,
+            "default_acl_scopes": list(self.default_acl_scopes),
+            "source_tags": list(self.source_tags),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "status": self.status,
+        }
 
 
 def compute_content_hash(raw_content: str, version: str = "", acl_scopes: list[str] | None = None) -> str:
@@ -44,6 +122,8 @@ class DocumentEnvelope:
     raw_content: str
     content_hash: str = ""
     expires_at: str | None = None
+    kb_id: str = DEFAULT_KB_ID
+    source_format: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -52,12 +132,18 @@ class DocumentEnvelope:
         self.source = (self.source or "manual").strip()
         self.tenant_id = self.tenant_id.strip()
         self.version = (self.version or "v1.0").strip()
+        self.kb_id = normalize_kb_id(self.kb_id)
+        self.source_format = (self.source_format or str((self.metadata or {}).get("source_format") or "")).strip().lower()
         self.acl_scopes = sorted({s.strip() for s in (self.acl_scopes or []) if s and s.strip()})
         if not self.content_hash:
             self.content_hash = compute_content_hash(self.raw_content, self.version, self.acl_scopes)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DocumentEnvelope":
+        meta = dict(data.get("metadata") or {})
+        raw_kb = data.get("kb_id")
+        if not raw_kb and meta.get("kb_id"):
+            raw_kb = meta.get("kb_id")
         return cls(
             doc_id=str(data.get("doc_id", "")),
             doc_family=str(data.get("doc_family", "")),
@@ -69,15 +155,18 @@ class DocumentEnvelope:
             expires_at=data.get("expires_at") or None,
             content_hash=str(data.get("content_hash", "")),
             raw_content=str(data.get("raw_content", "")),
-            metadata=dict(data.get("metadata") or {}),
+            kb_id=str(raw_kb or DEFAULT_KB_ID),
+            source_format=str(data.get("source_format") or meta.get("source_format") or ""),
+            metadata=meta,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "doc_id": self.doc_id,
             "doc_family": self.doc_family,
             "source": self.source,
             "tenant_id": self.tenant_id,
+            "kb_id": self.kb_id,
             "acl_scopes": list(self.acl_scopes),
             "version": self.version,
             "effective_at": self.effective_at,
@@ -86,6 +175,9 @@ class DocumentEnvelope:
             "raw_content": self.raw_content,
             "metadata": dict(self.metadata),
         }
+        if self.source_format:
+            payload["source_format"] = self.source_format
+        return payload
 
 
 @dataclass
@@ -104,11 +196,15 @@ class CompiledChunk:
     chunk_type: str  # "text" | "table"
     text: str
     source: str = ""
+    kb_id: str = DEFAULT_KB_ID
     expires_at: str | None = None
     entities: list[str] = field(default_factory=list)
     lifecycle_status: str = "active"
     conflict_doc_ids: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.kb_id = (self.kb_id or DEFAULT_KB_ID).strip() or DEFAULT_KB_ID
 
     @property
     def citation_tag(self) -> str:
@@ -121,6 +217,7 @@ class CompiledChunk:
             "doc_id": self.doc_id,
             "doc_family": self.doc_family,
             "tenant_id": self.tenant_id,
+            "kb_id": self.kb_id,
             "acl_scopes": list(self.acl_scopes),
             "version": self.version,
             "effective_at": self.effective_at,
@@ -172,6 +269,7 @@ class RetrievedChunk:
             "chunk_id": self.chunk.chunk_id,
             "doc_id": self.chunk.doc_id,
             "doc_family": self.chunk.doc_family,
+            "kb_id": self.chunk.kb_id,
             "version": self.chunk.version,
             "section_path": self.chunk.section_path,
             "chunk_type": self.chunk.chunk_type,
@@ -242,6 +340,7 @@ class QueryRequest:
     acl_scopes: list[str]
     top_k: int = 5
     include_deprecated: bool = False
+    kb_ids: list[str] = field(default_factory=list)
     pipeline_config: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -257,12 +356,25 @@ class QueryRequest:
             cfg["enable_reranker"] = bool(data["enable_rerank"])
         if "enable_reranker" in data and data["enable_reranker"] is not None:
             cfg["enable_reranker"] = bool(data["enable_reranker"])
+
+        raw_kb_ids: list[str] = []
+        if isinstance(data.get("kb_ids"), list):
+            for item in data["kb_ids"]:
+                val = str(item).strip()
+                if val:
+                    raw_kb_ids.append(normalize_kb_id(val))
+        singular_kb = str(data.get("kb_id") or "").strip()
+        if singular_kb:
+            raw_kb_ids.append(normalize_kb_id(singular_kb))
+        kb_ids = list(dict.fromkeys(raw_kb_ids))
+
         return cls(
             query=str(data.get("query", "")).strip(),
             tenant_id=str(data.get("tenant_id", "")).strip(),
             acl_scopes=sorted({str(s).strip() for s in (data.get("acl_scopes") or []) if str(s).strip()}),
             top_k=max(1, min(int(data.get("top_k", 5)), 50)),
             include_deprecated=bool(data.get("include_deprecated", False)),
+            kb_ids=kb_ids,
             pipeline_config=cfg,
         )
 

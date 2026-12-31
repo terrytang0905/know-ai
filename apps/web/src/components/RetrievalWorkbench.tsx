@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AuthState, QueryResponse } from "../types";
+import type { AuthState, KnowledgeBase, QueryResponse } from "../types";
 
 interface PresetQuery {
   id: string;
@@ -60,9 +60,11 @@ const STAGE_COLORS: Array<{ key: keyof QueryResponse["latency_ms"]; label: strin
 
 export function RetrievalWorkbench({
   auth,
+  refreshKey = 0,
   onQueryComplete,
 }: {
   auth: AuthState;
+  refreshKey?: number;
   onQueryComplete?: () => void;
 }) {
   const isJwtMode = auth.mode === "jwt";
@@ -74,6 +76,8 @@ export function RetrievalWorkbench({
   const [aclScopesText, setAclScopesText] = useState(
     isJwtMode && jwtScopes.length > 0 ? jwtScopes.join(", ") : "engineering, support",
   );
+  const [kbs, setKbs] = useState<KnowledgeBase[]>([]);
+  const [selectedKbId, setSelectedKbId] = useState<string>("");
   const [queryText, setQueryText] = useState(PRESETS[0].query);
   const [enableBm25, setEnableBm25] = useState(true);
   const [enableVector, setEnableVector] = useState(true);
@@ -95,6 +99,29 @@ export function RetrievalWorkbench({
       }
     }
   }, [isJwtMode, auth.token, auth.claims]);
+
+  useEffect(() => {
+    const activeTenant = (isJwtMode && jwtTenant ? jwtTenant : tenantId).trim();
+    if (!activeTenant) return;
+    let cancelled = false;
+    api
+      .listKBs(activeTenant)
+      .then((res) => {
+        if (!cancelled) {
+          const list = res.knowledge_bases || [];
+          setKbs(list);
+          if (selectedKbId && !list.some((k) => k.kb_id === selectedKbId)) {
+            setSelectedKbId("");
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setKbs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isJwtMode, jwtTenant, tenantId, auth.token, refreshKey]);
 
   async function runQuery(overrides?: Partial<{ query: string; tenant_id: string; acl_scopes: string; include_deprecated: boolean }>) {
     const q = (overrides?.query ?? queryText).trim();
@@ -119,6 +146,7 @@ export function RetrievalWorkbench({
           query: q,
           tenant_id: t,
           acl_scopes: scopes,
+          kb_ids: selectedKbId ? [selectedKbId] : undefined,
           top_k: 5,
           enable_bm25: enableBm25,
           enable_vector: enableVector,
@@ -189,7 +217,7 @@ export function RetrievalWorkbench({
           </div>
         )}
 
-        <div className="form-grid">
+        <div className="form-grid-3">
           <label className="field">
             Tenant ID {isJwtMode ? "(from signed JWT)" : ""}
             <input
@@ -209,6 +237,21 @@ export function RetrievalWorkbench({
               readOnly={isJwtMode}
               onChange={(e) => setAclScopesText(e.target.value)}
             />
+          </label>
+          <label className="field">
+            Knowledge Base Scope
+            <select
+              data-testid="select-query-kb"
+              value={selectedKbId}
+              onChange={(e) => setSelectedKbId(e.target.value)}
+            >
+              <option value="">All Knowledge Bases</option>
+              {kbs.map((kb) => (
+                <option key={kb.kb_id} value={kb.kb_id}>
+                  {kb.name} ({kb.kb_id} · {kb.doc_count} docs)
+                </option>
+              ))}
+            </select>
           </label>
         </div>
 
@@ -391,7 +434,10 @@ export function RetrievalWorkbench({
                   {result.retrieved_chunks.map((rc) => (
                     <tr key={rc.chunk_id}>
                       <td>
-                        <div className="mono">{rc.doc_id}@{rc.version}</div>
+                        <div className="mono">
+                          {rc.doc_id}@{rc.version}{" "}
+                          {rc.kb_id && <span className="badge info" style={{ fontSize: 10, padding: "1px 6px" }}>{rc.kb_id}</span>}
+                        </div>
                         <div className="muted" style={{ fontSize: 12 }}>{rc.section_path}</div>
                       </td>
                       <td>

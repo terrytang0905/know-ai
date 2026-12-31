@@ -24,6 +24,7 @@ export interface RetrievedChunk {
   chunk_id: string;
   doc_id: string;
   doc_family: string;
+  kb_id?: string;
   version: string;
   section_path: string;
   chunk_type: string;
@@ -44,6 +45,8 @@ export interface QueryRequestPayload {
   query: string;
   tenant_id: string;
   acl_scopes: string[];
+  kb_id?: string;
+  kb_ids?: string[];
   top_k?: number;
   include_deprecated?: boolean;
   enable_bm25?: boolean;
@@ -93,6 +96,7 @@ export interface DevTokenResponse {
   token: string;
   token_type: string;
   persona: string;
+  sub?: string;
   expires_in: number;
   claims: JWTClaims;
 }
@@ -117,12 +121,17 @@ export interface HealthzResponse {
     hydrated_docs: number;
     hydrated_chunks: number;
     hydrated_ontology_terms: number;
+    hydrated_kbs?: number;
+    hydrated_memories?: number;
+    hydrated_skills?: number;
   };
   event_bus_backend?: string;
   event_bus?: BackendMeta;
   engine_backends?: {
     embedder?: BackendMeta;
     vector_store?: BackendMeta;
+    memory_store?: BackendMeta;
+    skill_store?: BackendMeta;
     graph_store?: BackendMeta;
     reranker?: BackendMeta;
     generator?: BackendMeta;
@@ -148,12 +157,241 @@ export interface OverviewDocument {
   doc_id: string;
   doc_family: string;
   tenant_id: string;
+  kb_id?: string;
+  source?: string;
+  source_format?: string;
+  effective_at?: string;
+  expires_at?: string | null;
   version: string;
   content_hash: string;
   chunk_count: number;
   acl_scopes: string[];
   lifecycle_status: string;
   conflict_doc_ids: string[];
+}
+
+export interface KnowledgeBase {
+  kb_id: string;
+  tenant_id: string;
+  name: string;
+  description: string;
+  default_acl_scopes: string[];
+  source_tags: string[];
+  created_at: string;
+  updated_at: string;
+  status: string;
+  doc_count: number;
+  chunk_count: number;
+  lifecycle_counts: Record<string, number>;
+}
+
+export interface KBListResponse {
+  knowledge_bases: KnowledgeBase[];
+}
+
+export interface KBDocumentsResponse {
+  kb_id: string;
+  tenant_id?: string | null;
+  documents: OverviewDocument[];
+}
+
+export interface UploadDocumentPayload {
+  tenant_id?: string;
+  filename: string;
+  content: string;
+  format?: string;
+  doc_id?: string;
+  doc_family?: string;
+  version?: string;
+  acl_scopes?: string[];
+  effective_at?: string;
+  expires_at?: string | null;
+}
+
+export interface UploadDocumentResponse {
+  status: string;
+  kb_id: string;
+  tenant_id: string;
+  doc_id: string;
+  doc_family: string;
+  version: string;
+  format: string;
+  filename: string;
+  content_hash: string;
+  acl_scopes: string[];
+  published: boolean;
+  applied: number;
+  dedup_skipped: number;
+}
+
+export interface MemoryItem {
+  memory_id: string;
+  tenant_id: string;
+  user_id: string;
+  agent_id: string;
+  session_id?: string | null;
+  memory_type: "episodic" | "semantic" | "profile" | string;
+  memory_key?: string | null;
+  content: string;
+  summary: string;
+  content_hash: string;
+  importance: number;
+  ttl_seconds?: number | null;
+  expires_at?: string | null;
+  status: "active" | "superseded" | "expired" | "forgotten" | string;
+  superseded_by?: string | null;
+  created_at: string;
+  updated_at: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface MemorySearchHit extends MemoryItem {
+  lexical_score: number;
+  vector_score: number;
+  recency_score: number;
+  importance_score: number;
+  final_score: number;
+}
+
+export interface MemoryWritePayload {
+  tenant_id?: string;
+  user_id?: string;
+  agent_id?: string;
+  session_id?: string;
+  memory_type: string;
+  memory_key?: string;
+  content: string;
+  importance?: number;
+  ttl_seconds?: number;
+}
+
+export interface MemoryWriteResponse {
+  status: string;
+  deduplicated: boolean;
+  superseded_memory_ids: string[];
+  memory: MemoryItem;
+}
+
+export interface MemoryListResponse {
+  tenant_id?: string | null;
+  user_id?: string | null;
+  memories: MemoryItem[];
+}
+
+export interface MemorySearchResponse {
+  query: string;
+  tenant_id: string;
+  user_id: string;
+  hits: MemorySearchHit[];
+  total_candidates: number;
+  latency_ms: number;
+}
+
+export interface MemoryConsolidateResponse {
+  status: string;
+  tenant_id: string;
+  user_id: string;
+  expired_count: number;
+  deduped_count: number;
+  rolled_up_count: number;
+  created_summary_ids: string[];
+}
+
+export interface SkillSpec {
+  skill_id: string;
+  tenant_id: string;
+  name: string;
+  description: string;
+  triggers: string[];
+  tags: string[];
+  input_schema: Record<string, unknown>;
+  instructions: string;
+  version: string;
+  acl_scopes: string[];
+  status: "active" | "disabled" | string;
+  content_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SkillListResponse {
+  tenant_id?: string | null;
+  skills: SkillSpec[];
+}
+
+export interface SkillRegisterResponse {
+  status: string;
+  deduplicated: boolean;
+  skill: SkillSpec;
+}
+
+export interface SkillRouteHit {
+  skill_id: string;
+  name: string;
+  description: string;
+  version: string;
+  acl_scopes: string[];
+  tags: string[];
+  triggers: string[];
+  matched_triggers: string[];
+  trigger_score: number;
+  lexical_score: number;
+  vector_score: number;
+  final_score: number;
+  instructions: string;
+}
+
+export interface SkillRouteResponse {
+  query: string;
+  tenant_id: string;
+  abstained: boolean;
+  abstention_reason: string | null;
+  matched_skills: SkillRouteHit[];
+  total_candidates: number;
+  latency_ms: number;
+}
+
+export interface ContextBundleResponse {
+  query: string;
+  tenant_id: string;
+  user_id: string;
+  kb_ids: string[];
+  knowledge: {
+    enabled: boolean;
+    abstained: boolean;
+    abstention_reason: string | null;
+    confidence: number;
+    answer: string;
+    citations: Citation[];
+    conflict_warnings: string[];
+    retrieved_chunks: RetrievedChunk[];
+    generation_mode: string;
+    generator_model?: string;
+  };
+  memories: MemorySearchHit[];
+  skills: {
+    enabled: boolean;
+    abstained: boolean;
+    abstention_reason: string | null;
+    matched_skills: SkillRouteHit[];
+  };
+  compiled_prompt_context: string;
+  token_budget: number;
+  token_usage: {
+    knowledge: number;
+    memory: number;
+    skills: number;
+    total: number;
+    truncated: boolean;
+  };
+  latency_breakdown: {
+    knowledge_ms: number;
+    memory_ms: number;
+    skill_ms: number;
+    assembly_ms: number;
+    total_ms: number;
+    gateway_ms?: number;
+  };
 }
 
 export interface GraphNode {
@@ -215,6 +453,8 @@ export interface DocumentEnvelope {
   doc_family: string;
   source: string;
   tenant_id: string;
+  kb_id?: string;
+  source_format?: string;
   acl_scopes: string[];
   version: string;
   effective_at: string;

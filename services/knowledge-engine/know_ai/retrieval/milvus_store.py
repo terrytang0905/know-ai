@@ -151,6 +151,8 @@ class MilvusVectorStore(VectorStore):
                     created_locally = True
                 self._ensure_collection()
                 return
+            except ValueError:
+                raise
             except Exception as exc:
                 last_exc = exc
                 if created_locally:
@@ -259,6 +261,7 @@ class MilvusVectorStore(VectorStore):
         stored_scopes = list(ch.acl_scopes) if ch.acl_scopes else [_PUBLIC_FALLBACK_SCOPE]
         raw_meta = dict(ch.metadata or {})
         meta_envelope = {
+            "kb_id": ch.kb_id or "default",
             "chunk_type": ch.chunk_type,
             "effective_at": ch.effective_at,
             "expires_at": ch.expires_at,
@@ -314,6 +317,7 @@ class MilvusVectorStore(VectorStore):
             doc_id=str(entity.get("doc_id", "")),
             doc_family=str(entity.get("doc_family") or entity.get("doc_id", "")),
             tenant_id=str(entity.get("tenant_id", "")),
+            kb_id=str(meta_envelope.get("kb_id") or chunk_meta.get("kb_id") or "default"),
             acl_scopes=list(acl_scopes),
             version=str(entity.get("version", "v1.0")),
             effective_at=str(meta_envelope.get("effective_at", "")),
@@ -363,9 +367,11 @@ class MilvusVectorStore(VectorStore):
         tenant_id: str | None = None,
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
+        kb_ids: list[str] | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or top_k <= 0:
             return []
+        kb_filter = {k.strip() for k in (kb_ids or []) if k and k.strip()}
         q_vec = self.embedder.embed_query(query)
         expr = build_milvus_filter(
             tenant_id=tenant_id,
@@ -373,8 +379,13 @@ class MilvusVectorStore(VectorStore):
             include_deprecated=include_deprecated,
         )
 
-        # Fetch modest headroom when a caller also passes an extra Python predicate
-        limit = max(top_k, top_k * 2) if predicate is not None else top_k
+        # Fetch generous headroom when KB scoping or Python predicates post-filter candidates
+        if kb_filter:
+            limit = max(top_k * 10, 500)
+        elif predicate is not None:
+            limit = max(top_k, top_k * 2)
+        else:
+            limit = top_k
         raw_results = self._client.search(
             collection_name=self.collection_name,
             data=[q_vec],
@@ -392,6 +403,8 @@ class MilvusVectorStore(VectorStore):
             chunk = self._record_to_chunk(entity)
             if not chunk.chunk_id and hit.get("id"):
                 chunk.chunk_id = str(hit["id"])
+            if kb_filter and (chunk.kb_id or "default") not in kb_filter:
+                continue
             if predicate is not None and not predicate(chunk):
                 continue
             score = float(hit.get("distance", 0.0))

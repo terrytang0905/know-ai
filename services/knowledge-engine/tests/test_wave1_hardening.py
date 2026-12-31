@@ -186,8 +186,8 @@ class Wave1HardeningTests(unittest.TestCase):
             connect_retries=4,
             connect_backoff_sec=0.0,
         )
-        # 2 failed attempts + 6 schema statements on attempt 3
-        self.assertEqual(flaky_neo4j.calls, 8)
+        # 2 failed attempts + 12 schema statements on attempt 3
+        self.assertEqual(flaky_neo4j.calls, 14)
         gstore.close()
 
         always_failing_neo4j = _FlakyNeo4jDriver(fail_times=5)
