@@ -417,11 +417,16 @@ export interface OverviewResponse {
   hydrated_docs?: number;
   hydrated_chunks?: number;
   hydrated_ontology_terms?: number;
+  hydrated_kbs?: number;
+  hydrated_memories?: number;
+  hydrated_skills?: number;
   event_bus_backend?: string;
   event_bus?: BackendMeta;
   backends?: {
     embedder?: BackendMeta;
     vector_store?: BackendMeta;
+    memory_store?: BackendMeta;
+    skill_store?: BackendMeta;
     graph_store?: BackendMeta;
     reranker?: BackendMeta;
     generator?: BackendMeta;

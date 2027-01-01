@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { AuthState, GraphEdge, GraphNode, OverviewResponse } from "../types";
+import { ENTITY_TYPE_ZH, RELATION_LABELS_ZH, formatLifecycleZh } from "../i18n.zh";
+import type { AuthState, GraphEdge, GraphNode, HealthzResponse, OverviewResponse } from "../types";
 
 const RELATION_COLORS: Record<string, string> = {
   DEPENDS_ON: "#38bdf8",
@@ -16,14 +17,17 @@ const TYPE_COLORS: Record<string, string> = {
   Policy: "#d97706",
   Document: "#475569",
   Identifier: "#7c3aed",
+  Team: "#6366f1",
   Entity: "#334155",
 };
 
 export function CompilerGraphExplorer({
   auth,
+  health = null,
   refreshKey,
 }: {
   auth: AuthState;
+  health?: HealthzResponse | null;
   refreshKey: number;
 }) {
   const isJwtMode = auth.mode === "jwt";
@@ -91,22 +95,27 @@ export function CompilerGraphExplorer({
         edgeEndpoints.has(n.entity_id)
       );
     });
-    return matching.slice(0, 28);
+    // 优先保证所有边端点节点被渲染，避免 SUPERSEDES / CONFLICTS_WITH 被截断
+    const endpointFirst = [
+      ...matching.filter((n) => edgeEndpoints.has(n.entity_id)),
+      ...matching.filter((n) => !edgeEndpoints.has(n.entity_id)),
+    ];
+    return endpointFirst.slice(0, Math.max(48, edgeEndpoints.size));
   }, [overview, filteredEdges, filterText, relationFilter]);
 
-  // Deterministic radial layout for clean interactive SVG visualization
+  // 确定性双环径向布局，兼顾节点间距与清晰度
   const layout = useMemo(() => {
-    const width = 920;
-    const height = 430;
+    const width = 980;
+    const height = 470;
     const cx = width / 2;
     const cy = height / 2;
     const pos = new Map<string, { x: number; y: number }>();
     const count = Math.max(1, displayedNodes.length);
     displayedNodes.forEach((node, idx) => {
-      const ring = idx % 2 === 0 ? 1 : 0.62;
+      const ring = count <= 10 ? 0.85 : idx % 2 === 0 ? 1 : 0.6;
       const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
-      const rx = 340 * ring;
-      const ry = 165 * ring;
+      const rx = 385 * ring;
+      const ry = 182 * ring;
       pos.set(node.entity_id, {
         x: cx + rx * Math.cos(angle),
         y: cy + ry * Math.sin(angle),
@@ -120,18 +129,102 @@ export function CompilerGraphExplorer({
     [filteredEdges, layout],
   );
 
+  // 为高亮边计算带避让偏移的标签位置，消除与节点名称重叠
+  const highlightedEdgeLabels = useMemo(() => {
+    if (!selectedNodeId) return [];
+    const nodeLabelBoxes = displayedNodes.map((n) => {
+      const p = layout.pos.get(n.entity_id)!;
+      const lbl = n.entity_id.length > 20 ? `${n.entity_id.slice(0, 18)}…` : n.entity_id;
+      const halfW = Math.max(24, lbl.length * 3.5);
+      return {
+        x1: p.x - halfW - 4,
+        y1: p.y - 16,
+        x2: p.x + halfW + 4,
+        y2: p.y + 32,
+      };
+    });
+
+    const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    const overlaps = (
+      a: { x1: number; y1: number; x2: number; y2: number },
+      b: { x1: number; y1: number; x2: number; y2: number },
+    ) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+
+    return visibleSvgEdges
+      .filter((e) => e.source_id === selectedNodeId || e.target_id === selectedNodeId)
+      .map((edge, idx) => {
+        const s = layout.pos.get(edge.source_id)!;
+        const t = layout.pos.get(edge.target_id)!;
+        const dx = t.x - s.x;
+        const dy = t.y - s.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const textW = Math.max(66, edge.relation.length * 6.5 + 12);
+        const textH = 18;
+
+        // 尝试沿连线多组采样点 + 法向偏移寻找无重叠位置
+        const candidates: Array<{ x: number; y: number }> = [];
+        for (const frac of [0.5, 0.38, 0.62, 0.3, 0.7]) {
+          const bx = s.x + dx * frac;
+          const by = s.y + dy * frac;
+          for (const offset of [18, -18, 32, -32, 46, -46]) {
+            candidates.push({
+              x: Math.min(layout.width - textW / 2 - 8, Math.max(textW / 2 + 8, bx + nx * offset)),
+              y: Math.min(layout.height - textH / 2 - 6, Math.max(textH / 2 + 6, by + ny * offset)),
+            });
+          }
+        }
+
+        let chosen = candidates[0];
+        for (const cand of candidates) {
+          const box = {
+            x1: cand.x - textW / 2 - 2,
+            y1: cand.y - textH / 2 - 2,
+            x2: cand.x + textW / 2 + 2,
+            y2: cand.y + textH / 2 + 2,
+          };
+          const hitNode = nodeLabelBoxes.some((nb) => overlaps(box, nb));
+          const hitLabel = placedBoxes.some((pb) => overlaps(box, pb));
+          if (!hitNode && !hitLabel) {
+            chosen = cand;
+            placedBoxes.push(box);
+            break;
+          }
+        }
+
+        return {
+          key: `lbl-${edge.source_id}-${edge.relation}-${edge.target_id}-${idx}`,
+          edge,
+          x: chosen.x,
+          y: chosen.y,
+          width: textW,
+          height: textH,
+          color: RELATION_COLORS[edge.relation] || "#94a3b8",
+        };
+      });
+  }, [selectedNodeId, visibleSvgEdges, displayedNodes, layout]);
+
   const selectedNode = useMemo(
     () => (overview?.graph.nodes ?? []).find((n) => n.entity_id === selectedNodeId) || null,
     [overview, selectedNodeId],
   );
 
   const lifecycle = overview?.lifecycle_counts ?? {};
+  const hydratedDocs = overview?.hydrated_docs ?? health?.engine_hydration?.hydrated_docs ?? 0;
+  const hydratedChunks = overview?.hydrated_chunks ?? health?.engine_hydration?.hydrated_chunks ?? 0;
+  const hydratedOntology = overview?.hydrated_ontology_terms ?? health?.engine_hydration?.hydrated_ontology_terms ?? 0;
+  const hydratedKbs = overview?.hydrated_kbs ?? health?.engine_hydration?.hydrated_kbs ?? 0;
+  const hydratedMemories = overview?.hydrated_memories ?? health?.engine_hydration?.hydrated_memories ?? 0;
+  const hydratedSkills = overview?.hydrated_skills ?? health?.engine_hydration?.hydrated_skills ?? 0;
+  const hasHydration =
+    hydratedDocs + hydratedChunks + hydratedOntology + hydratedKbs + hydratedMemories + hydratedSkills > 0;
 
   return (
     <div data-testid="view-compiler">
       <div className="card">
         <div className="card-header">
-          <h2>Knowledge Compiler &amp; Ontology Graph Explorer</h2>
+          <h2>知识编译器与本体图谱浏览器</h2>
           <div className="btn-row">
             <input
               type="text"
@@ -142,30 +235,39 @@ export function CompilerGraphExplorer({
               style={{ width: 150 }}
             />
             <button type="button" className="btn primary" onClick={() => void loadOverview()} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh Overview"}
+              {loading ? "刷新中..." : "刷新图谱概览"}
             </button>
           </div>
         </div>
 
         {error && <div className="alert err">{error}</div>}
 
-        {(overview?.hydrated_docs ?? 0) > 0 && (
-          <div className="badge-row" style={{ marginBottom: 12 }} data-testid="hydration-badges">
-            <span className="badge ok">hydrated_docs: {overview?.hydrated_docs}</span>
-            <span className="badge ok">hydrated_chunks: {overview?.hydrated_chunks}</span>
-            <span className="badge info">hydrated_ontology_terms: {overview?.hydrated_ontology_terms ?? 0}</span>
+        {hasHydration && (
+          <div
+            className="info-strip"
+            style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}
+            data-testid="hydration-badges"
+            title="服务启动时从持久化存储（Milvus + Neo4j）自动冷回灌恢复的快照计数，反映启动时刻状态而非后续实时增删后的计数"
+          >
+            <strong>启动冷回灌快照（启动时刻恢复）：</strong>
+            <span className="badge ok">文档: {hydratedDocs}</span>
+            <span className="badge ok">分块: {hydratedChunks}</span>
+            <span className="badge info">本体词条: {hydratedOntology}</span>
+            <span className="badge info">自定义知识库: {hydratedKbs}</span>
+            <span className="badge purple">分层记忆: {hydratedMemories}</span>
+            <span className="badge purple">注册技能: {hydratedSkills}</span>
           </div>
         )}
 
         <div className="grid-4" style={{ marginBottom: 12 }}>
           <div className="kpi-card">
-            <div className="kpi-label">Documents / Chunks</div>
+            <div className="kpi-label">已编译文档 / 分块数</div>
             <div className="kpi-value">
               {overview?.corpus.documents ?? 0} / {overview?.corpus.chunks ?? 0}
             </div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">Active / Deprecated / Conflicted</div>
+            <div className="kpi-label">生效 / 已废弃 / 冲突</div>
             <div className="kpi-value" style={{ fontSize: 18 }}>
               <span style={{ color: "var(--green)" }}>{lifecycle.active ?? 0}</span> /{" "}
               <span style={{ color: "var(--muted)" }}>{lifecycle.deprecated ?? 0}</span> /{" "}
@@ -173,11 +275,11 @@ export function CompilerGraphExplorer({
             </div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">Graph Entities</div>
+            <div className="kpi-label">本体图谱实体总数</div>
             <div className="kpi-value">{overview?.graph.stats.entities ?? 0}</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">Typed Relations</div>
+            <div className="kpi-label">类型化关系边总数</div>
             <div className="kpi-value">{overview?.graph.stats.edges ?? 0}</div>
           </div>
         </div>
@@ -187,124 +289,169 @@ export function CompilerGraphExplorer({
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filter entity, alias, relation, or doc_id..."
-            style={{ width: 280 }}
+            placeholder="按实体名、别名、关系类型或来源文档 ID 筛选..."
+            style={{ width: 310, maxWidth: "100%" }}
           />
-          <select value={relationFilter} onChange={(e) => setRelationFilter(e.target.value)}>
-            <option value="ALL">All Relations</option>
-            <option value="DEPENDS_ON">DEPENDS_ON</option>
-            <option value="REQUIRES">REQUIRES</option>
-            <option value="BELONGS_TO">BELONGS_TO</option>
-            <option value="SUPERSEDES">SUPERSEDES</option>
-            <option value="CONFLICTS_WITH">CONFLICTS_WITH</option>
+          <select
+            data-testid="select-relation-filter"
+            value={relationFilter}
+            onChange={(e) => setRelationFilter(e.target.value)}
+          >
+            <option value="ALL">全部关系类型 (ALL)</option>
+            {Object.entries(RELATION_LABELS_ZH).map(([rel, info]) => (
+              <option key={rel} value={rel}>
+                {info.label}
+              </option>
+            ))}
           </select>
-          <span className="muted">
-            Showing {displayedNodes.length} nodes · {visibleSvgEdges.length} edges
+          <span className="muted" data-testid="graph-canvas-counts">
+            已绘节点 {displayedNodes.length} 个 · 已绘边 {visibleSvgEdges.length} / {filteredEdges.length} 条（图谱总边数{" "}
+            {overview?.graph.stats.edges ?? 0}）
           </span>
         </div>
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h3>Interactive Ontology Graph (Click a node to inspect)</h3>
+          <h3>交互式本体图谱（点击任意节点高亮关联边并查看别名）</h3>
           <div className="latency-legend">
             {Object.entries(RELATION_COLORS).map(([rel, color]) => (
-              <span key={rel}>
+              <span key={rel} title={RELATION_LABELS_ZH[rel]?.desc || rel}>
                 <span className="legend-dot" style={{ background: color }} />
-                {rel}
+                {RELATION_LABELS_ZH[rel]?.label || rel}
               </span>
             ))}
           </div>
         </div>
 
         <div className="graph-svg-wrap">
-          <svg
-            data-testid="ontology-graph-svg"
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            width="100%"
-            height="430"
-            role="img"
-            aria-label="Know AI Ontology Graph"
-          >
-            <defs>
-              <marker id="arrow" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
-              </marker>
-            </defs>
-            {visibleSvgEdges.map((edge, idx) => {
-              const s = layout.pos.get(edge.source_id)!;
-              const t = layout.pos.get(edge.target_id)!;
-              const color = RELATION_COLORS[edge.relation] || "#64748b";
-              const isHighlighted =
-                selectedNodeId === edge.source_id || selectedNodeId === edge.target_id;
-              return (
-                <g key={`${edge.source_id}-${edge.relation}-${edge.target_id}-${idx}`}>
-                  <line
-                    x1={s.x}
-                    y1={s.y}
-                    x2={t.x}
-                    y2={t.y}
-                    stroke={color}
-                    strokeWidth={isHighlighted ? 2.5 : 1.4}
-                    strokeOpacity={selectedNodeId && !isHighlighted ? 0.2 : 0.78}
-                    markerEnd="url(#arrow)"
-                  />
-                  {isHighlighted && (
+          {displayedNodes.length === 0 ? (
+            <div className="muted" style={{ padding: 36, textAlign: "center" }} data-testid="graph-empty-state">
+              当前筛选条件下暂无可绘制的本体节点或关系边，请尝试清空关键词或切换为「全部关系类型」。
+            </div>
+          ) : (
+            <svg
+              data-testid="ontology-graph-svg"
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              width="100%"
+              height="470"
+              role="img"
+              aria-label="Know AI 本体关系图谱"
+            >
+              <defs>
+                <marker
+                  id="arrow"
+                  viewBox="0 0 10 10"
+                  refX="22"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+                </marker>
+              </defs>
+
+              {/* 关系边层 */}
+              {visibleSvgEdges.map((edge, idx) => {
+                const s = layout.pos.get(edge.source_id)!;
+                const t = layout.pos.get(edge.target_id)!;
+                const color = RELATION_COLORS[edge.relation] || "#64748b";
+                const isHighlighted =
+                  selectedNodeId === edge.source_id || selectedNodeId === edge.target_id;
+                return (
+                  <g
+                    key={`${edge.source_id}-${edge.relation}-${edge.target_id}-${idx}`}
+                    data-relation={edge.relation}
+                  >
+                    <line
+                      x1={s.x}
+                      y1={s.y}
+                      x2={t.x}
+                      y2={t.y}
+                      stroke={color}
+                      strokeWidth={isHighlighted ? 2.5 : 1.5}
+                      strokeOpacity={selectedNodeId && !isHighlighted ? 0.18 : 0.82}
+                      markerEnd="url(#arrow)"
+                    />
+                  </g>
+                );
+              })}
+
+              {/* 实体节点层 */}
+              {displayedNodes.map((node) => {
+                const p = layout.pos.get(node.entity_id)!;
+                const fill = TYPE_COLORS[node.entity_type] || "#334155";
+                const isSelected = selectedNodeId === node.entity_id;
+                const label =
+                  node.entity_id.length > 20 ? `${node.entity_id.slice(0, 18)}…` : node.entity_id;
+                const zhType = ENTITY_TYPE_ZH[node.entity_type] || node.entity_type;
+                return (
+                  <g
+                    key={node.entity_id}
+                    data-testid="graph-node"
+                    data-entity-id={node.entity_id}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setSelectedNodeId(isSelected ? null : node.entity_id)}
+                  >
+                    <title>
+                      {node.entity_id}（{zhType}）{node.aliases.length > 0 ? ` · 别名：${node.aliases.join(" / ")}` : ""}
+                    </title>
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={isSelected ? 14 : 10.5}
+                      fill={fill}
+                      stroke={isSelected ? "#f8fafc" : "#0b1120"}
+                      strokeWidth={isSelected ? 2.5 : 1.5}
+                    />
                     <text
-                      x={(s.x + t.x) / 2}
-                      y={(s.y + t.y) / 2 - 4}
-                      fill={color}
-                      fontSize="10"
+                      x={p.x}
+                      y={p.y + 23}
+                      fill="#e2e8f0"
+                      fontSize="11"
                       fontFamily="monospace"
                       textAnchor="middle"
                     >
-                      {edge.relation}
+                      {label}
                     </text>
-                  )}
-                </g>
-              );
-            })}
-            {displayedNodes.map((node) => {
-              const p = layout.pos.get(node.entity_id)!;
-              const fill = TYPE_COLORS[node.entity_type] || "#334155";
-              const isSelected = selectedNodeId === node.entity_id;
-              const label =
-                node.entity_id.length > 20 ? `${node.entity_id.slice(0, 18)}…` : node.entity_id;
-              return (
-                <g
-                  key={node.entity_id}
-                  data-testid="graph-node"
-                  style={{ cursor: "pointer" }}
-                  onClick={() => setSelectedNodeId(isSelected ? null : node.entity_id)}
-                >
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={isSelected ? 15 : 11}
-                    fill={fill}
-                    stroke={isSelected ? "#f8fafc" : "#0b1120"}
-                    strokeWidth={isSelected ? 2.5 : 1.5}
+                  </g>
+                );
+              })}
+
+              {/* 高亮边标签顶层（带半透明暗色底板与避让偏移） */}
+              {highlightedEdgeLabels.map((item) => (
+                <g key={item.key} data-testid="highlighted-edge-label" style={{ pointerEvents: "none" }}>
+                  <rect
+                    x={item.x - item.width / 2}
+                    y={item.y - item.height / 2}
+                    width={item.width}
+                    height={item.height}
+                    rx={4}
+                    fill="rgba(11, 17, 32, 0.92)"
+                    stroke={item.color}
+                    strokeWidth={1}
                   />
                   <text
-                    x={p.x}
-                    y={p.y + 24}
-                    fill="#e2e8f0"
-                    fontSize="11"
+                    x={item.x}
+                    y={item.y + 3.5}
+                    fill={item.color}
+                    fontSize="10"
                     fontFamily="monospace"
                     textAnchor="middle"
                   >
-                    {label}
+                    {item.edge.relation}
                   </text>
                 </g>
-              );
-            })}
-          </svg>
+              ))}
+            </svg>
+          )}
         </div>
 
         {selectedNode && (
           <div className="alert ok" style={{ marginTop: 12, marginBottom: 0 }}>
-            <strong>{selectedNode.entity_id}</strong> ({selectedNode.entity_type}) · Aliases:{" "}
-            <span className="mono">{selectedNode.aliases.join(", ") || "none"}</span>
+            <strong>{selectedNode.entity_id}</strong>（{ENTITY_TYPE_ZH[selectedNode.entity_type] || selectedNode.entity_type}）· 别名：{" "}
+            <span className="mono">{selectedNode.aliases.join("、") || "无"}</span>
           </div>
         )}
       </div>
@@ -312,16 +459,19 @@ export function CompilerGraphExplorer({
       <div className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h3>Compiled Documents ({overview?.corpus.document_list.length ?? 0})</h3>
+            <h3>已编译文档列表（共 {overview?.corpus.document_list.length ?? 0} 篇）</h3>
+            <span className="table-scroll-hint" style={{ marginBottom: 0 }}>
+              支持左右滑动 ↔
+            </span>
           </div>
           <div className="table-wrap" style={{ maxHeight: 340, overflowY: "auto" }}>
             <table>
               <thead>
                 <tr>
-                  <th>Document</th>
-                  <th>Status</th>
-                  <th className="num">Chunks</th>
-                  <th>ACL Scopes</th>
+                  <th>文档与版本</th>
+                  <th>生命周期</th>
+                  <th className="num">分块数</th>
+                  <th>ACL 权限</th>
                 </tr>
               </thead>
               <tbody>
@@ -341,7 +491,7 @@ export function CompilerGraphExplorer({
                               : "err"
                         }`}
                       >
-                        {doc.lifecycle_status}
+                        {formatLifecycleZh(doc.lifecycle_status)}
                       </span>
                     </td>
                     <td className="num">{doc.chunk_count}</td>
@@ -357,16 +507,19 @@ export function CompilerGraphExplorer({
 
         <div className="card">
           <div className="card-header">
-            <h3>Entity Relations ({filteredEdges.length})</h3>
+            <h3>实体关系明细（共 {filteredEdges.length} 条）</h3>
+            <span className="table-scroll-hint" style={{ marginBottom: 0 }}>
+              完整列自动折行 / 支持滑动 ↔
+            </span>
           </div>
           <div className="table-wrap" style={{ maxHeight: 340, overflowY: "auto" }}>
-            <table>
+            <table className="entity-relations-table">
               <thead>
                 <tr>
-                  <th>Source</th>
-                  <th>Relation</th>
-                  <th>Target</th>
-                  <th>Source Doc</th>
+                  <th>源实体</th>
+                  <th>关系类型</th>
+                  <th>目标实体</th>
+                  <th>来源文档</th>
                 </tr>
               </thead>
               <tbody>
@@ -376,6 +529,7 @@ export function CompilerGraphExplorer({
                     <td>
                       <span
                         className="badge"
+                        title={RELATION_LABELS_ZH[edge.relation]?.desc || edge.relation}
                         style={{
                           borderColor: RELATION_COLORS[edge.relation] || "var(--border)",
                           color: RELATION_COLORS[edge.relation] || "var(--text)",
@@ -385,7 +539,9 @@ export function CompilerGraphExplorer({
                       </span>
                     </td>
                     <td className="mono">{edge.target_id}</td>
-                    <td className="mono muted" style={{ fontSize: 11 }}>{edge.doc_id}</td>
+                    <td className="mono muted" style={{ fontSize: 11 }} title={edge.doc_id}>
+                      {edge.doc_id}
+                    </td>
                   </tr>
                 ))}
               </tbody>
