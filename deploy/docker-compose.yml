@@ -3,11 +3,15 @@ services:
     image: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}/apache/kafka:3.8.0
     container_name: know-ai-kafka
     mem_limit: 1024m
+    restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://127.0.0.1:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -46,6 +50,7 @@ services:
     image: quay.io/coreos/etcd:v3.5.18
     container_name: know-ai-etcd
     mem_limit: 512m
+    restart: unless-stopped
     environment:
       ETCD_AUTO_COMPACTION_MODE: revision
       ETCD_AUTO_COMPACTION_RETENTION: "1000"
@@ -61,10 +66,11 @@ services:
       retries: 10
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     container_name: know-ai-minio
     user: "0"
     mem_limit: 512m
+    restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:9000:9000"
       - "${BIND_HOST:-127.0.0.1}:9001:9001"
@@ -86,6 +92,7 @@ services:
     image: ${DOCKER_HUB_MIRROR:-docker.m.daocloud.io}/milvusdb/milvus:v2.5.4
     container_name: know-ai-milvus
     mem_limit: 2048m
+    restart: unless-stopped
     security_opt:
       - seccomp:unconfined
     environment:
@@ -114,6 +121,7 @@ services:
     image: ${DOCKER_LIBRARY_MIRROR:-docker.m.daocloud.io/library}/neo4j:5.24-community
     container_name: know-ai-neo4j
     mem_limit: 1536m
+    restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:7474:7474"
       - "${BIND_HOST:-127.0.0.1}:7687:7687"
@@ -152,9 +160,12 @@ services:
     environment:
       KNOW_AI_HOST: "0.0.0.0"
       KNOW_AI_PORT: "8001"
+      INTERNAL_AUTH_TOKEN: "${INTERNAL_AUTH_TOKEN:-local-compose-dev-internal-token-replace-in-staging}"
+      MAX_REQUEST_BODY_BYTES: "${MAX_REQUEST_BODY_BYTES:-16777216}"
       KNOW_AI_CORPUS_DIR: "/app/data/corpus_v1"
       KNOW_AI_REPORTS_DIR: "/app/reports"
-      KNOW_AI_REFERENCE_TIME: "${KNOW_AI_REFERENCE_TIME:-2026-06-01T00:00:00Z}"
+      # Default empty -> real UTC clock for live expiration checks. Set 2026-06-01T00:00:00Z for fixed demo/eval clock.
+      KNOW_AI_REFERENCE_TIME: "${KNOW_AI_REFERENCE_TIME:-}"
       VECTOR_STORE_BACKEND: "${VECTOR_STORE_BACKEND:-milvus}"
       GRAPH_STORE_BACKEND: "${GRAPH_STORE_BACKEND:-neo4j}"
       MILVUS_URI: "${MILVUS_URI_INTERNAL:-http://milvus:19530}"
@@ -176,7 +187,7 @@ services:
       LLM_MODEL: "${LLM_MODEL:-deepseek-flash}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
-      LLM_TIMEOUT_SEC: "${LLM_TIMEOUT_SEC:-15.0}"
+      LLM_TIMEOUT_SEC: "${LLM_TIMEOUT_SEC:-12.0}"
       HF_ENDPOINT: "${HF_ENDPOINT:-https://hf-mirror.com}"
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
@@ -205,20 +216,23 @@ services:
       - "${BIND_HOST:-127.0.0.1}:8080:8080"
     environment:
       GATEWAY_ADDR: ":8080"
+      GATEWAY_HEALTHCHECK_URL: "http://127.0.0.1:8080/readyz"
       ENGINE_BASE_URL: "http://knowledge-engine:8001"
-      ENGINE_TIMEOUT_MS: "${ENGINE_TIMEOUT_MS:-10000}"
+      ENGINE_TIMEOUT_MS: "${ENGINE_TIMEOUT_MS:-22000}"
+      INTERNAL_AUTH_TOKEN: "${INTERNAL_AUTH_TOKEN:-local-compose-dev-internal-token-replace-in-staging}"
       EVENT_BUS_BACKEND: "${EVENT_BUS_BACKEND:-kafka}"
       KAFKA_BROKERS: "${KAFKA_BROKERS_INTERNAL:-kafka:29092}"
       KAFKA_TOPIC_SYNC: "${KAFKA_TOPIC_SYNC:-knowai.docs.sync}"
       KAFKA_TOPIC_DLQ: "${KAFKA_TOPIC_DLQ:-knowai.docs.dlq}"
       KAFKA_CONSUMER_GROUP: "${KAFKA_CONSUMER_GROUP:-knowai-gateway-sync}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
-      # Wave 2A JWT authentication & strict RBAC (set ENABLE_DEV_AUTH_TOKEN=false & ENABLE_DEV_SAMPLES=false in prod)
+      CORS_ALLOW_LOCALHOST: "${CORS_ALLOW_LOCALHOST:-true}"
+      # Phase 4B fail-closed JWT authentication & strict RBAC (dev helpers disabled by default)
       AUTH_MODE: "${AUTH_MODE:-jwt}"
-      JWT_SECRET: "${JWT_SECRET:-knowai-local-dev-jwt-secret-change-me}"
+      JWT_SECRET: "${JWT_SECRET:-local-compose-dev-jwt-secret-replace-in-staging-4b91}"
       JWT_ISSUER: "${JWT_ISSUER:-know-ai}"
-      ENABLE_DEV_AUTH_TOKEN: "${ENABLE_DEV_AUTH_TOKEN:-true}"
-      ENABLE_DEV_SAMPLES: "${ENABLE_DEV_SAMPLES:-true}"
+      ENABLE_DEV_AUTH_TOKEN: "${ENABLE_DEV_AUTH_TOKEN:-false}"
+      ENABLE_DEV_SAMPLES: "${ENABLE_DEV_SAMPLES:-false}"
     healthcheck:
       test: ["CMD", "/app/gateway", "-healthcheck"]
       interval: 10s
@@ -257,6 +271,7 @@ services:
         condition: service_healthy
 
 volumes:
+  kafka_data:
   etcd_data:
   minio_data:
   milvus_data:

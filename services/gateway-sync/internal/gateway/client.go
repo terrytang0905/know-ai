@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -43,6 +44,11 @@ type EngineInspector interface {
 	Overview(ctx context.Context, tenantID string) (map[string]any, error)
 }
 
+// EngineScopedInspector is optionally implemented by EngineClient to enforce ACL/role filtering on overview.
+type EngineScopedInspector interface {
+	OverviewScoped(ctx context.Context, tenantID string, aclScopes []string, isAdmin bool) (map[string]any, error)
+}
+
 // EngineEvalClient is optionally implemented by EngineClient to expose ablation reports and sample corpus payloads.
 type EngineEvalClient interface {
 	Ablations(ctx context.Context) (map[string]any, error)
@@ -67,6 +73,11 @@ type EngineKBClient interface {
 	ListKBDocuments(ctx context.Context, tenantID, kbID, status string) (map[string]any, error)
 }
 
+// EngineScopedKBClient is optionally implemented by EngineClient to pass caller ACL scopes to KB document listing.
+type EngineScopedKBClient interface {
+	ListKBDocumentsScoped(ctx context.Context, tenantID, kbID, status string, aclScopes []string, isAdmin bool) (map[string]any, error)
+}
+
 // EngineMemoryClient is optionally implemented by EngineClient for Phase 3B Layered Agent Memory.
 type EngineMemoryClient interface {
 	WriteMemory(ctx context.Context, payload map[string]any) (map[string]any, error)
@@ -87,8 +98,9 @@ type EngineSkillContextClient interface {
 
 // HTTPEngineClient calls the Python Knowledge Engine over HTTP/JSON with strict timeouts.
 type HTTPEngineClient struct {
-	baseURL string
-	client  *http.Client
+	baseURL       string
+	internalToken string
+	client        *http.Client
 }
 
 func NewHTTPEngineClient(baseURL string, timeout time.Duration) *HTTPEngineClient {
@@ -96,10 +108,22 @@ func NewHTTPEngineClient(baseURL string, timeout time.Duration) *HTTPEngineClien
 		timeout = 5 * time.Second
 	}
 	return &HTTPEngineClient{
-		baseURL: strings.TrimRight(baseURL, "/"),
+		baseURL:       strings.TrimRight(baseURL, "/"),
+		internalToken: strings.TrimSpace(os.Getenv("INTERNAL_AUTH_TOKEN")),
 		client: &http.Client{
 			Timeout: timeout,
 		},
+	}
+}
+
+// SetInternalToken configures the shared X-Internal-Token header sent to the Python Knowledge Engine.
+func (c *HTTPEngineClient) SetInternalToken(token string) {
+	c.internalToken = strings.TrimSpace(token)
+}
+
+func (c *HTTPEngineClient) applyInternalAuth(req *http.Request) {
+	if c.internalToken != "" {
+		req.Header.Set("X-Internal-Token", c.internalToken)
 	}
 }
 
@@ -113,9 +137,26 @@ func (c *HTTPEngineClient) HealthDetails(ctx context.Context) (map[string]any, e
 }
 
 func (c *HTTPEngineClient) Overview(ctx context.Context, tenantID string) (map[string]any, error) {
+	return c.OverviewScoped(ctx, tenantID, nil, true)
+}
+
+func (c *HTTPEngineClient) OverviewScoped(ctx context.Context, tenantID string, aclScopes []string, isAdmin bool) (map[string]any, error) {
 	path := "/internal/overview"
+	params := url.Values{}
 	if strings.TrimSpace(tenantID) != "" {
-		path += "?tenant_id=" + url.QueryEscape(strings.TrimSpace(tenantID))
+		params.Set("tenant_id", strings.TrimSpace(tenantID))
+	}
+	if isAdmin {
+		params.Set("is_admin", "true")
+	} else {
+		params.Set("is_admin", "false")
+		params.Set("enforce_acl", "true")
+		if len(aclScopes) > 0 {
+			params.Set("acl_scopes", strings.Join(aclScopes, ","))
+		}
+	}
+	if encoded := params.Encode(); encoded != "" {
+		path += "?" + encoded
 	}
 	return c.getJSON(ctx, path)
 }
@@ -137,6 +178,7 @@ func (c *HTTPEngineClient) ListDocuments(ctx context.Context, tenantID string) (
 	if err != nil {
 		return nil, err
 	}
+	c.applyInternalAuth(req)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || osTimeout(err) {
@@ -168,6 +210,7 @@ func (c *HTTPEngineClient) getJSON(ctx context.Context, path string) (map[string
 	if err != nil {
 		return nil, err
 	}
+	c.applyInternalAuth(req)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || osTimeout(err) {
@@ -197,6 +240,7 @@ func (c *HTTPEngineClient) deleteJSON(ctx context.Context, path string) (map[str
 	if err != nil {
 		return nil, err
 	}
+	c.applyInternalAuth(req)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || osTimeout(err) {
@@ -244,6 +288,10 @@ func (c *HTTPEngineClient) DeleteKB(ctx context.Context, tenantID, kbID string) 
 }
 
 func (c *HTTPEngineClient) ListKBDocuments(ctx context.Context, tenantID, kbID, status string) (map[string]any, error) {
+	return c.ListKBDocumentsScoped(ctx, tenantID, kbID, status, nil, true)
+}
+
+func (c *HTTPEngineClient) ListKBDocumentsScoped(ctx context.Context, tenantID, kbID, status string, aclScopes []string, isAdmin bool) (map[string]any, error) {
 	path := "/internal/kbs/" + url.PathEscape(strings.TrimSpace(kbID)) + "/documents"
 	params := url.Values{}
 	if strings.TrimSpace(tenantID) != "" {
@@ -251,6 +299,15 @@ func (c *HTTPEngineClient) ListKBDocuments(ctx context.Context, tenantID, kbID, 
 	}
 	if strings.TrimSpace(status) != "" {
 		params.Set("status", strings.TrimSpace(status))
+	}
+	if isAdmin {
+		params.Set("is_admin", "true")
+	} else {
+		params.Set("is_admin", "false")
+		params.Set("enforce_acl", "true")
+		if len(aclScopes) > 0 {
+			params.Set("acl_scopes", strings.Join(aclScopes, ","))
+		}
 	}
 	if encoded := params.Encode(); encoded != "" {
 		path += "?" + encoded
@@ -403,6 +460,7 @@ func (c *HTTPEngineClient) postJSON(ctx context.Context, path string, body any, 
 		return err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	c.applyInternalAuth(httpReq)
 
 	resp, err := c.client.Do(httpReq)
 	if err != nil {

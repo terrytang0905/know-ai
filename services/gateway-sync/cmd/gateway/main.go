@@ -29,7 +29,7 @@ func runHealthcheck(addr string) int {
 		} else if strings.HasPrefix(addr, ":") && len(addr) > 1 {
 			port = addr[1:]
 		}
-		targetURL = fmt.Sprintf("http://127.0.0.1:%s/healthz", port)
+		targetURL = fmt.Sprintf("http://127.0.0.1:%s/readyz", port)
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Get(targetURL)
@@ -46,7 +46,7 @@ func runHealthcheck(addr string) int {
 }
 
 func main() {
-	healthcheck := flag.Bool("healthcheck", false, "probe local /healthz endpoint and exit 0 if healthy")
+	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz endpoint and exit 0 if ready")
 	flag.Parse()
 
 	addr := getenv("GATEWAY_ADDR", "127.0.0.1:8080")
@@ -55,9 +55,9 @@ func main() {
 	}
 
 	engineURL := getenv("ENGINE_BASE_URL", "http://127.0.0.1:8001")
-	timeoutMs, err := strconv.Atoi(getenv("ENGINE_TIMEOUT_MS", "10000"))
+	timeoutMs, err := strconv.Atoi(getenv("ENGINE_TIMEOUT_MS", "22000"))
 	if err != nil || timeoutMs <= 0 {
-		timeoutMs = 10000
+		timeoutMs = 22000
 	}
 
 	authCfg, err := gateway.LoadAuthConfigFromEnv()
@@ -66,6 +66,7 @@ func main() {
 	}
 
 	engineClient := gateway.NewHTTPEngineClient(engineURL, time.Duration(timeoutMs)*time.Millisecond)
+	engineClient.SetInternalToken(os.Getenv("INTERNAL_AUTH_TOKEN"))
 	bus, backendMode, err := syncengine.NewEventBusFromEnv()
 	if err != nil {
 		log.Fatalf("initialize event bus (%s): %v", backendMode, err)
@@ -129,7 +130,7 @@ func main() {
 	select {
 	case sig := <-sigCh:
 		log.Printf("received signal %s, shutting down", sig)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
 	case serveErr := <-errCh:

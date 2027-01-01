@@ -172,6 +172,7 @@ func doJSON(t *testing.T, handler http.Handler, method, path string, body any, h
 }
 
 func TestGatewayEndpointsACLReconcileAndMetrics(t *testing.T) {
+	t.Setenv("ENABLE_DEV_SAMPLES", "true")
 	eng := newMockEngine()
 	bus := syncengine.NewMemoryEventBus(2)
 	srv := NewServer(eng, bus, syncengine.NewIndexState())
