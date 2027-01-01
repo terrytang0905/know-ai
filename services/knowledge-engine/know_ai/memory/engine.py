@@ -110,8 +110,8 @@ class MemoryEngine:
                         "memory": existing.to_dict(),
                     }
 
-            # 2. Preference / fact superseding when memory_key is specified
-            superseded_ids: list[str] = []
+            # 2. Prepare preference / fact superseding copies (do not mutate live RAM before stores succeed)
+            superseded_pairs: list[tuple[MemoryItem, MemoryItem]] = []
             if item.memory_key:
                 for existing in list(self._memories.values()):
                     if (
@@ -122,19 +122,26 @@ class MemoryEngine:
                         and existing.memory_id != item.memory_id
                         and existing.content_hash != item.content_hash
                     ):
-                        existing.status = "superseded"
-                        existing.superseded_by = item.memory_id
-                        existing.updated_at = now_iso
-                        self.vector_store.upsert_memory(existing)
-                        self.graph_store.upsert_memory(existing.to_dict())
-                        superseded_ids.append(existing.memory_id)
+                        updated_copy = MemoryItem.from_dict(existing.to_dict())
+                        updated_copy.status = "superseded"
+                        updated_copy.superseded_by = item.memory_id
+                        updated_copy.updated_at = now_iso
+                        superseded_pairs.append((existing, updated_copy))
 
-            # 3. Persist new active memory into in-memory map, dedicated vector store, and Neo4j :Memory
-            self._memories[item.memory_id] = item
+            # 3. Persist to external stores FIRST; commit RAM/dedup only after all writes succeed
+            superseded_ids = [updated.memory_id for _, updated in superseded_pairs]
+            for _, updated_copy in superseded_pairs:
+                self.vector_store.upsert_memory(updated_copy)
+                self.graph_store.upsert_memory(updated_copy.to_dict())
+
             self.vector_store.upsert_memory(item)
             self.graph_store.upsert_memory(item.to_dict())
             for old_id in superseded_ids:
                 self.graph_store.link_memory_supersedes(item.tenant_id, item.user_id, item.memory_id, old_id)
+
+            for _, updated_copy in superseded_pairs:
+                self._memories[updated_copy.memory_id] = updated_copy
+            self._memories[item.memory_id] = item
             self._write_count += 1
 
             return {

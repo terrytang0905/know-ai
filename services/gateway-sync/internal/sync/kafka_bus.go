@@ -162,7 +162,9 @@ type KafkaEventBus struct {
 	processedKeys    map[string]struct{}
 	docKeys          map[string]map[string]struct{}
 	docProcessedKeys map[string]map[string]struct{}
+	inFlightIDs      map[string]struct{}
 	pendingIDs       map[string]struct{}
+	ackedIDs         map[string]struct{}
 	dlq              []model.DLQRecord
 }
 
@@ -209,7 +211,9 @@ func newKafkaEventBusWithTransport(
 		processedKeys:    make(map[string]struct{}),
 		docKeys:          make(map[string]map[string]struct{}),
 		docProcessedKeys: make(map[string]map[string]struct{}),
+		inFlightIDs:      make(map[string]struct{}),
 		pendingIDs:       make(map[string]struct{}),
+		ackedIDs:         make(map[string]struct{}),
 	}
 }
 
@@ -319,11 +323,16 @@ func (b *KafkaEventBus) Publish(ctx context.Context, ev model.SyncEvent) (bool, 
 	if ev.OccurredAt.IsZero() {
 		ev.OccurredAt = time.Now().UTC()
 	}
+	// Track event as in-flight before WriteMessages so any consumer that reads & settles
+	// the message before WriteMessages returns can record an early ack instead of leaving
+	// a dangling pendingIDs entry.
+	b.inFlightIDs[ev.EventID] = struct{}{}
+	delete(b.ackedIDs, ev.EventID)
 	b.mu.Unlock()
 
 	raw, err := json.Marshal(ev)
 	if err != nil {
-		b.rollbackDedupKey(docBucket, ev.IdempotencyKey)
+		b.rollbackPublish(docBucket, ev.IdempotencyKey, ev.EventID, ev.Op != model.OpReindex)
 		return false, fmt.Errorf("marshal sync event: %w", err)
 	}
 
@@ -357,26 +366,46 @@ func (b *KafkaEventBus) Publish(ctx context.Context, ev model.SyncEvent) (bool, 
 		break
 	}
 	if writeErr != nil {
-		b.rollbackDedupKey(docBucket, ev.IdempotencyKey)
+		b.rollbackPublish(docBucket, ev.IdempotencyKey, ev.EventID, ev.Op != model.OpReindex)
 		return false, fmt.Errorf("kafka publish to %s: %w", b.cfg.SyncTopic, writeErr)
 	}
 
 	b.mu.Lock()
+	delete(b.inFlightIDs, ev.EventID)
 	b.published++
-	b.pendingIDs[ev.EventID] = struct{}{}
+	if _, alreadyAcked := b.ackedIDs[ev.EventID]; alreadyAcked {
+		delete(b.ackedIDs, ev.EventID)
+		delete(b.pendingIDs, ev.EventID)
+	} else {
+		b.pendingIDs[ev.EventID] = struct{}{}
+	}
 	b.mu.Unlock()
 	return true, nil
 }
 
-func (b *KafkaEventBus) rollbackDedupKey(docBucket, key string) {
-	if key == "" {
-		return
-	}
+func (b *KafkaEventBus) rollbackPublish(docBucket, key, eventID string, clearDedup bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	delete(b.dedupKeys, key)
-	if m := b.docKeys[docBucket]; m != nil {
-		delete(m, key)
+	if clearDedup && key != "" {
+		delete(b.dedupKeys, key)
+		if m := b.docKeys[docBucket]; m != nil {
+			delete(m, key)
+		}
+	}
+	if eventID != "" {
+		delete(b.inFlightIDs, eventID)
+		delete(b.pendingIDs, eventID)
+		delete(b.ackedIDs, eventID)
+	}
+}
+
+func (b *KafkaEventBus) ackEventLocked(eventID string) {
+	if eventID == "" {
+		return
+	}
+	delete(b.pendingIDs, eventID)
+	if _, inFlight := b.inFlightIDs[eventID]; inFlight {
+		b.ackedIDs[eventID] = struct{}{}
 	}
 }
 
@@ -466,7 +495,6 @@ func (b *KafkaEventBus) Consume(ctx context.Context, handler EventHandler) (int,
 
 		// Consumer-side idempotency guard against Kafka redelivery or rebalance duplicates
 		b.mu.Lock()
-		delete(b.pendingIDs, ev.EventID)
 		alreadyProcessed := false
 		if ev.Op != model.OpReindex && ev.IdempotencyKey != "" {
 			_, alreadyProcessed = b.processedKeys[ev.IdempotencyKey]
@@ -478,6 +506,7 @@ func (b *KafkaEventBus) Consume(ctx context.Context, handler EventHandler) (int,
 				return applied, failed, fmt.Errorf("commit duplicate kafka message: %w", err)
 			}
 			b.mu.Lock()
+			b.ackEventLocked(ev.EventID)
 			b.dedupSkip++
 			b.offset = msg.Offset + 1
 			b.mu.Unlock()
@@ -501,6 +530,7 @@ func (b *KafkaEventBus) Consume(ctx context.Context, handler EventHandler) (int,
 			}
 			bucket := ev.TenantID + "|" + ev.DocID
 			b.mu.Lock()
+			b.ackEventLocked(ev.EventID)
 			if ev.Op != model.OpReindex && ev.IdempotencyKey != "" {
 				b.processedKeys[ev.IdempotencyKey] = struct{}{}
 				if b.docProcessedKeys[bucket] == nil {
@@ -526,6 +556,7 @@ func (b *KafkaEventBus) Consume(ctx context.Context, handler EventHandler) (int,
 
 		bucket := ev.TenantID + "|" + ev.DocID
 		b.mu.Lock()
+		b.ackEventLocked(ev.EventID)
 		delete(b.dedupKeys, ev.IdempotencyKey)
 		if m := b.docKeys[bucket]; m != nil {
 			delete(m, ev.IdempotencyKey)

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import time
-from typing import Any
+from typing import Any, Callable
 
 from know_ai.compiler.ontology import GraphStore
-from know_ai.models import CompiledChunk, LatencyBreakdown, QueryRequest, RetrievedChunk
+from know_ai.models import CompiledChunk, LatencyBreakdown, QueryRequest, RetrievedChunk, is_expired_at
 from know_ai.retrieval.bm25 import BM25Retriever
 from know_ai.retrieval.graph import GraphRetriever
 from know_ai.retrieval.reranker import CrossEncoderReranker, DeterministicCrossEncoder
@@ -49,18 +50,23 @@ class PipelineConfig:
         return cfg
 
 
-def is_chunk_authorized(chunk: CompiledChunk, tenant_id: str, acl_scopes: list[str]) -> bool:
-    """Enforce strict multi-tenant and ACL scope isolation (no wildcard '*' privilege escalation)."""
-    if not tenant_id or chunk.tenant_id != tenant_id:
-        return False
-    if not chunk.acl_scopes:
+def is_acl_scopes_authorized(item_scopes: list[str], acl_scopes: list[str] | None) -> bool:
+    """Enforce strict ACL scope intersection (wildcard '*' is never permitted)."""
+    if not item_scopes:
         return True
     user_scopes = {s.strip() for s in (acl_scopes or []) if s and s.strip() and s.strip() != "*"}
     if not user_scopes:
         return False
-    if "public" in chunk.acl_scopes:
+    if "public" in item_scopes:
         return True
-    return bool(user_scopes.intersection(chunk.acl_scopes))
+    return bool(user_scopes.intersection(item_scopes))
+
+
+def is_chunk_authorized(chunk: CompiledChunk, tenant_id: str, acl_scopes: list[str]) -> bool:
+    """Enforce strict multi-tenant and ACL scope isolation (no wildcard '*' privilege escalation)."""
+    if not tenant_id or chunk.tenant_id != tenant_id:
+        return False
+    return is_acl_scopes_authorized(chunk.acl_scopes, acl_scopes)
 
 
 class HybridRetrievalPipeline:
@@ -73,6 +79,7 @@ class HybridRetrievalPipeline:
         graph_store: GraphStore,
         reranker: CrossEncoderReranker | None = None,
         config: PipelineConfig | None = None,
+        reference_time_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.bm25 = bm25
         self.vector_store = vector_store
@@ -80,13 +87,17 @@ class HybridRetrievalPipeline:
         self.graph_retriever = GraphRetriever(graph_store, max_hops=2)
         self.reranker = reranker or DeterministicCrossEncoder()
         self.config = config or PipelineConfig()
+        self.reference_time_fn = reference_time_fn
 
     def retrieve(
         self,
         req: QueryRequest,
         chunks_by_id: dict[str, CompiledChunk],
         config: PipelineConfig | None = None,
+        *,
+        bm25_override: BM25Retriever | None = None,
     ) -> tuple[list[RetrievedChunk], LatencyBreakdown]:
+        bm25 = bm25_override or self.bm25
         cfg = config or (
             PipelineConfig.from_dict(req.pipeline_config, base=self.config)
             if req.pipeline_config
@@ -96,6 +107,7 @@ class HybridRetrievalPipeline:
         t_start = time.perf_counter()
 
         kb_filter = {k.strip() for k in (req.kb_ids or []) if k and k.strip()}
+        ref_now = self.reference_time_fn() if self.reference_time_fn is not None else datetime.now(timezone.utc)
 
         def predicate(ch: CompiledChunk) -> bool:
             if not is_chunk_authorized(ch, req.tenant_id, req.acl_scopes):
@@ -104,6 +116,8 @@ class HybridRetrievalPipeline:
                 return False
             if cfg.enable_version_governance and not req.include_deprecated:
                 if ch.lifecycle_status in {"deprecated", "expired"}:
+                    return False
+                if is_expired_at(ch.expires_at, ref_now):
                     return False
             return True
 
@@ -114,7 +128,7 @@ class HybridRetrievalPipeline:
         bm25_hits: list[tuple[CompiledChunk, float]] = []
         if cfg.enable_bm25:
             t0 = time.perf_counter()
-            bm25_hits = self.bm25.search(req.query, top_k=pool_k, predicate=predicate)
+            bm25_hits = bm25.search(req.query, top_k=pool_k, predicate=predicate)
             latency.bm25_ms = (time.perf_counter() - t0) * 1000.0
             for ch, score in bm25_hits:
                 rc = merged.setdefault(ch.chunk_id, RetrievedChunk(chunk=ch))
@@ -134,6 +148,7 @@ class HybridRetrievalPipeline:
                 acl_scopes=req.acl_scopes,
                 include_deprecated=(not cfg.enable_version_governance or req.include_deprecated),
                 kb_ids=sorted(kb_filter) if kb_filter else None,
+                reference_time=ref_now,
             )
             latency.vector_ms = (time.perf_counter() - t0) * 1000.0
             for ch, score in vec_hits:
@@ -185,7 +200,7 @@ class HybridRetrievalPipeline:
             candidates = self.reranker.rerank(
                 req.query,
                 candidates,
-                term_idf_fn=self.bm25.term_idf,
+                term_idf_fn=bm25.term_idf,
                 query_entities=query_entities,
             )
             latency.rerank_ms = (time.perf_counter() - t0) * 1000.0

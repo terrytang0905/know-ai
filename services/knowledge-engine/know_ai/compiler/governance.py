@@ -8,7 +8,7 @@ import re
 from typing import Iterable
 
 from know_ai.compiler.ontology import GraphStore
-from know_ai.models import CompiledChunk, DocumentEnvelope, EntityNode, RelationEdge
+from know_ai.models import CompiledChunk, DocumentEnvelope, EntityNode, RelationEdge, is_expired_at, parse_iso_dt
 
 _VERSION_NUMS_RE = re.compile(r"\d+")
 _DURATION_POLICY_RE = re.compile(
@@ -29,20 +29,7 @@ def parse_version_tuple(version: str) -> tuple[int, ...]:
 
 
 def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    raw = value.strip()
-    if not raw:
-        return None
-    if raw.endswith("Z"):
-        raw = raw[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(raw)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
-    except ValueError:
-        return None
+    return parse_iso_dt(value)
 
 
 def _extract_policy_signature(envelope: DocumentEnvelope) -> str | None:
@@ -69,45 +56,78 @@ class VersionGovernanceEngine:
     ) -> None:
         self.graph_store = graph_store
         self.reference_time = _parse_iso_dt(reference_time)
-        self._docs: dict[str, DocumentEnvelope] = {}
-        self._chunks_by_doc: dict[str, list[CompiledChunk]] = {}
+        self._docs: dict[tuple[str, str], DocumentEnvelope] = {}
+        self._chunks_by_doc: dict[tuple[str, str], list[CompiledChunk]] = {}
+
+    def current_reference_time(self) -> datetime:
+        """Return configured fixed clock (demo/eval) or live UTC wall-clock time."""
+        return self.reference_time or datetime.now(timezone.utc)
+
+    def _resolve_doc_key(self, doc_id: str, tenant_id: str | None = None) -> tuple[str, str] | None:
+        if tenant_id is not None:
+            key = (tenant_id, doc_id)
+            return key if key in self._chunks_by_doc or key in self._docs else None
+        matches = [key for key in self._docs if key[1] == doc_id]
+        if len(matches) == 1:
+            return matches[0]
+        chunk_matches = [key for key in self._chunks_by_doc if key[1] == doc_id]
+        if len(chunk_matches) == 1:
+            return chunk_matches[0]
+        return None
 
     def register_document(self, envelope: DocumentEnvelope, chunks: list[CompiledChunk]) -> None:
-        self._docs[envelope.doc_id] = envelope
-        self._chunks_by_doc[envelope.doc_id] = chunks
+        key = (envelope.tenant_id, envelope.doc_id)
+        self._docs[key] = envelope
+        self._chunks_by_doc[key] = chunks
         self.recompute_tenant(envelope.tenant_id)
 
-    def remove_document(self, doc_id: str) -> str | None:
-        doc = self._docs.pop(doc_id, None)
-        self._chunks_by_doc.pop(doc_id, None)
+    def remove_document(self, doc_id: str, tenant_id: str | None = None) -> str | None:
+        key = self._resolve_doc_key(doc_id, tenant_id=tenant_id)
+        if key is None:
+            return None
+        doc = self._docs.pop(key, None)
+        self._chunks_by_doc.pop(key, None)
         if doc is None:
             return None
         self.recompute_tenant(doc.tenant_id)
         return doc.tenant_id
 
-    def get_document_status(self, doc_id: str) -> str | None:
-        chunks = self._chunks_by_doc.get(doc_id)
-        if not chunks:
+    def get_document_status(self, doc_id: str, tenant_id: str | None = None) -> str | None:
+        key = self._resolve_doc_key(doc_id, tenant_id=tenant_id)
+        if key is None:
             return None
-        return chunks[0].lifecycle_status
+        chunks = self._chunks_by_doc.get(key)
+        doc = self._docs.get(key)
+        base_status = chunks[0].lifecycle_status if chunks else None
+        if base_status is None:
+            return None
+        if base_status in {"active", "conflicted"} and doc is not None:
+            if is_expired_at(doc.expires_at, self.current_reference_time()):
+                return "expired"
+        return base_status
 
-    def get_conflicts(self, doc_id: str) -> list[str]:
-        chunks = self._chunks_by_doc.get(doc_id)
+    def get_conflicts(self, doc_id: str, tenant_id: str | None = None) -> list[str]:
+        key = self._resolve_doc_key(doc_id, tenant_id=tenant_id)
+        if key is None:
+            return []
+        chunks = self._chunks_by_doc.get(key)
         if not chunks:
             return []
         return list(chunks[0].conflict_doc_ids)
 
-    def recompute_tenant(self, tenant_id: str) -> dict[str, str]:
-        """Recompute lifecycle statuses (active/deprecated/expired/conflicted) for a tenant."""
-        now = self.reference_time or datetime.now(timezone.utc)
-        tenant_docs = [d for d in self._docs.values() if d.tenant_id == tenant_id]
-
-        # Clear previously generated governance edges for this tenant
-        if self.graph_store is not None:
-            self.graph_store.delete_governance_edges(tenant_id, {"SUPERSEDES", "CONFLICTS_WITH"})
+    def compute_tenant_governance(
+        self,
+        tenant_id: str,
+        candidate_docs: dict[tuple[str, str], DocumentEnvelope] | None = None,
+    ) -> tuple[dict[str, str], dict[str, list[str]], list[RelationEdge]]:
+        """Purely compute lifecycle statuses, conflicts, and governance edges without mutating stores."""
+        now = self.current_reference_time()
+        docs_source = candidate_docs if candidate_docs is not None else self._docs
+        tenant_docs = [d for (tid, _), d in docs_source.items() if tid == tenant_id]
 
         status_by_doc: dict[str, str] = {}
         conflicts_by_doc: dict[str, set[str]] = defaultdict(set)
+        gov_edges: list[RelationEdge] = []
 
         # 1. Group by doc_family to resolve active vs deprecated vs expired
         by_family: dict[str, list[DocumentEnvelope]] = defaultdict(list)
@@ -119,8 +139,7 @@ class VersionGovernanceEngine:
         for family, docs in by_family.items():
             non_expired: list[DocumentEnvelope] = []
             for doc in docs:
-                exp = _parse_iso_dt(doc.expires_at)
-                if exp is not None and exp < now:
+                if is_expired_at(doc.expires_at, now):
                     status_by_doc[doc.doc_id] = "expired"
                 else:
                     non_expired.append(doc)
@@ -143,8 +162,16 @@ class VersionGovernanceEngine:
 
             for older in non_expired[1:]:
                 status_by_doc[older.doc_id] = "deprecated"
-                if self.graph_store is not None:
-                    self._add_gov_edge(tenant_id, winner.doc_id, "SUPERSEDES", older.doc_id)
+                gov_edges.append(
+                    RelationEdge(
+                        source_id=winner.doc_id,
+                        relation="SUPERSEDES",
+                        target_id=older.doc_id,
+                        doc_id=f"__gov__:{winner.doc_id}:SUPERSEDES:{older.doc_id}",
+                        tenant_id=tenant_id,
+                        weight=1.0,
+                    )
+                )
 
         # 2. Detect conflicts among active documents
         # (a) Explicit conflicts_with declarations in metadata
@@ -179,20 +206,49 @@ class VersionGovernanceEngine:
                         conflicts_by_doc[d1.doc_id].add(d2.doc_id)
                         conflicts_by_doc[d2.doc_id].add(d1.doc_id)
 
-        # 3. Apply statuses and conflict links back onto compiled chunks
+        final_conflicts: dict[str, list[str]] = {}
         for doc in tenant_docs:
             did = doc.doc_id
             conflict_ids = sorted(conflicts_by_doc.get(did, set()))
             final_status = status_by_doc.get(did, "active")
             if conflict_ids and final_status == "active":
                 final_status = "conflicted"
-                if self.graph_store is not None:
-                    for other_id in conflict_ids:
-                        if did < other_id:
-                            self._add_gov_edge(tenant_id, did, "CONFLICTS_WITH", other_id)
-
+                for other_id in conflict_ids:
+                    if did < other_id:
+                        gov_edges.append(
+                            RelationEdge(
+                                source_id=did,
+                                relation="CONFLICTS_WITH",
+                                target_id=other_id,
+                                doc_id=f"__gov__:{did}:CONFLICTS_WITH:{other_id}",
+                                tenant_id=tenant_id,
+                                weight=1.0,
+                            )
+                        )
             status_by_doc[did] = final_status
-            for chunk in self._chunks_by_doc.get(did, []):
+            final_conflicts[did] = conflict_ids
+
+        return status_by_doc, final_conflicts, gov_edges
+
+    def apply_governance_edges(self, tenant_id: str, gov_edges: list[RelationEdge]) -> None:
+        """Replace generated SUPERSEDES / CONFLICTS_WITH governance edges for tenant_id in GraphStore."""
+        if self.graph_store is None:
+            return
+        self.graph_store.delete_governance_edges(tenant_id, {"SUPERSEDES", "CONFLICTS_WITH"})
+        for edge in gov_edges:
+            self._add_gov_edge(tenant_id, edge.source_id, edge.relation, edge.target_id)
+
+    def recompute_tenant(self, tenant_id: str) -> dict[str, str]:
+        """Recompute lifecycle statuses (active/deprecated/expired/conflicted) for a tenant."""
+        status_by_doc, conflicts_by_doc, gov_edges = self.compute_tenant_governance(tenant_id)
+        self.apply_governance_edges(tenant_id, gov_edges)
+
+        for (tid, did) in list(self._docs.keys()):
+            if tid != tenant_id:
+                continue
+            final_status = status_by_doc.get(did, "active")
+            conflict_ids = conflicts_by_doc.get(did, [])
+            for chunk in self._chunks_by_doc.get((tid, did), []):
                 chunk.lifecycle_status = final_status
                 chunk.conflict_doc_ids = list(conflict_ids)
 
@@ -215,9 +271,14 @@ class VersionGovernanceEngine:
 
     def summarize_statuses(self, chunks: Iterable[CompiledChunk]) -> dict[str, int]:
         counts: dict[str, int] = defaultdict(int)
-        seen_docs: set[str] = set()
+        seen_docs: set[tuple[str, str]] = set()
+        now = self.current_reference_time()
         for ch in chunks:
-            if ch.doc_id not in seen_docs:
-                seen_docs.add(ch.doc_id)
-                counts[ch.lifecycle_status] += 1
+            key = (ch.tenant_id, ch.doc_id)
+            if key not in seen_docs:
+                seen_docs.add(key)
+                status = ch.lifecycle_status
+                if status in {"active", "conflicted"} and is_expired_at(ch.expires_at, now):
+                    status = "expired"
+                counts[status] += 1
         return dict(counts)

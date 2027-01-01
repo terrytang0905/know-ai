@@ -55,8 +55,8 @@ func TestHydrateIndexStateWithRetriesAndIdempotentReconcile(t *testing.T) {
 			return nil, errors.New("knowledge-engine warming up")
 		}
 		return []model.IndexedDocumentSummary{
-			{DocID: doc1.DocID, TenantID: doc1.TenantID, ContentHash: doc1.ContentHash, Version: doc1.Version},
-			{DocID: doc2.DocID, TenantID: doc2.TenantID, ContentHash: doc2.ContentHash, Version: doc2.Version},
+			{DocID: doc1.DocID, TenantID: doc1.TenantID, KBID: "default", Source: "wiki", ContentHash: doc1.ContentHash, Version: doc1.Version},
+			{DocID: doc2.DocID, TenantID: doc2.TenantID, KBID: "custom-kb", Source: "upload", ContentHash: doc2.ContentHash, Version: doc2.Version},
 		}, nil
 	}
 
@@ -71,18 +71,34 @@ func TestHydrateIndexStateWithRetriesAndIdempotentReconcile(t *testing.T) {
 	if v, ok := state.GetVersion("acme-corp", "doc-1"); !ok || v != "v2.0" {
 		t.Fatalf("expected version v2.0 for doc-1, got %q (ok=%v)", v, ok)
 	}
+	if entry2, ok := state.GetEntry("acme-corp", "doc-2"); !ok || entry2.KBID != "custom-kb" || entry2.SourceSystem != "upload" {
+		t.Fatalf("expected hydrated KBID/SourceSystem for doc-2, got %+v (ok=%v)", entry2, ok)
+	}
 
-	// Reconcile immediately after cold-restart hydration MUST produce events=0, writes=0, unchanged=2!
+	// Scoped reconcile for default/wiki immediately after cold-restart hydration MUST NOT delete custom-kb doc-2!
 	applier := &spyApplier{}
 	rec := NewReconciler(NewMemoryEventBus(2), state, applier)
-	report, err := rec.Reconcile(context.Background(), "acme-corp", []model.DocumentEnvelope{doc1, doc2})
+	allowTrue := true
+	report, err := rec.ReconcileWithOptions(
+		context.Background(),
+		"acme-corp",
+		[]model.DocumentEnvelope{doc1},
+		ReconcileOptions{
+			KBID:              "default",
+			SourceSystem:      "wiki",
+			AllowOrphanDelete: &allowTrue,
+		},
+	)
 	if err != nil {
 		t.Fatalf("reconcile failed: %v", err)
 	}
-	if report.EventsEmitted != 0 || report.WritesApplied != 0 || report.UnchangedCount != 2 || report.MissingCount != 0 {
-		t.Fatalf("expected idempotent 0-event reconcile after hydration, got %+v", report)
+	if report.EventsEmitted != 0 || report.WritesApplied != 0 || report.UnchangedCount != 1 || report.DeletedCount != 0 || report.MissingCount != 0 {
+		t.Fatalf("expected idempotent 0-event scoped reconcile after hydration, got %+v", report)
 	}
 	if applier.upserts != 0 || applier.deletes != 0 {
 		t.Fatalf("expected 0 downstream writes, got upserts=%d deletes=%d", applier.upserts, applier.deletes)
+	}
+	if _, ok := state.Get("acme-corp", "doc-2"); !ok {
+		t.Fatalf("hydrated custom-kb doc-2 was deleted by scoped default reconcile")
 	}
 }

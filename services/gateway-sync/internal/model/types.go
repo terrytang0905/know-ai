@@ -52,9 +52,23 @@ func (d *DocumentEnvelope) Normalize() {
 		d.KBID = "default"
 	}
 	d.SourceFormat = strings.ToLower(strings.TrimSpace(d.SourceFormat))
+	if d.SourceFormat == "" && d.Metadata != nil {
+		if rawFmt, ok := d.Metadata["source_format"].(string); ok {
+			d.SourceFormat = strings.ToLower(strings.TrimSpace(rawFmt))
+		}
+	}
 	d.Version = strings.TrimSpace(d.Version)
 	if d.Version == "" {
 		d.Version = "v1.0"
+	}
+	d.EffectiveAt = strings.TrimSpace(d.EffectiveAt)
+	if d.ExpiresAt != nil {
+		trimmed := strings.TrimSpace(*d.ExpiresAt)
+		if trimmed == "" {
+			d.ExpiresAt = nil
+		} else {
+			d.ExpiresAt = &trimmed
+		}
 	}
 	cleanedScopes := make([]string, 0, len(d.ACLScopes))
 	seen := make(map[string]struct{}, len(d.ACLScopes))
@@ -71,7 +85,7 @@ func (d *DocumentEnvelope) Normalize() {
 	sort.Strings(cleanedScopes)
 	d.ACLScopes = cleanedScopes
 	if strings.TrimSpace(d.ContentHash) == "" {
-		d.ContentHash = ComputeContentHash(d.RawContent, d.Version, d.ACLScopes)
+		d.ContentHash = ComputeEnvelopeHash(*d)
 	}
 }
 
@@ -88,6 +102,88 @@ func (d *DocumentEnvelope) Validate() error {
 		return errors.New("acl_scopes must not be empty")
 	}
 	return nil
+}
+
+func metadataString(meta map[string]any, key string) string {
+	if meta == nil {
+		return ""
+	}
+	raw, ok := meta[key]
+	if !ok || raw == nil {
+		return ""
+	}
+	switch v := raw.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	default:
+		return ""
+	}
+}
+
+// ComputeEnvelopeHash computes the canonical SHA-256 fingerprint across document content and
+// compilation/governance-affecting metadata, matching Python's compute_envelope_hash.
+func ComputeEnvelopeHash(d DocumentEnvelope) string {
+	expiresAt := ""
+	if d.ExpiresAt != nil {
+		expiresAt = strings.TrimSpace(*d.ExpiresAt)
+	}
+	kbID := strings.TrimSpace(d.KBID)
+	if kbID == "" {
+		kbID = "default"
+	}
+	docFamily := strings.TrimSpace(d.DocFamily)
+	if docFamily == "" {
+		docFamily = strings.TrimSpace(d.DocID)
+	}
+	source := strings.TrimSpace(d.Source)
+	sourceFormat := strings.ToLower(strings.TrimSpace(d.SourceFormat))
+	if sourceFormat == "" {
+		sourceFormat = strings.ToLower(metadataString(d.Metadata, "source_format"))
+	}
+	effectiveAt := strings.TrimSpace(d.EffectiveAt)
+	title := metadataString(d.Metadata, "title")
+	policyTopic := metadataString(d.Metadata, "policy_topic")
+	policyValue := metadataString(d.Metadata, "policy_value")
+
+	sorted := make([]string, 0, len(d.ACLScopes))
+	seen := make(map[string]struct{}, len(d.ACLScopes))
+	for _, s := range d.ACLScopes {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; !ok {
+			seen[s] = struct{}{}
+			sorted = append(sorted, s)
+		}
+	}
+	sort.Strings(sorted)
+
+	h := sha256.New()
+	h.Write([]byte(d.RawContent))
+	h.Write([]byte("\x00v:"))
+	h.Write([]byte(strings.TrimSpace(d.Version)))
+	h.Write([]byte("\x00acl:"))
+	h.Write([]byte(strings.Join(sorted, ",")))
+	h.Write([]byte("\x00kb:"))
+	h.Write([]byte(kbID))
+	h.Write([]byte("\x00fam:"))
+	h.Write([]byte(docFamily))
+	h.Write([]byte("\x00src:"))
+	h.Write([]byte(source))
+	h.Write([]byte("\x00fmt:"))
+	h.Write([]byte(sourceFormat))
+	h.Write([]byte("\x00eff:"))
+	h.Write([]byte(effectiveAt))
+	h.Write([]byte("\x00exp:"))
+	h.Write([]byte(expiresAt))
+	h.Write([]byte("\x00title:"))
+	h.Write([]byte(title))
+	h.Write([]byte("\x00ptopic:"))
+	h.Write([]byte(policyTopic))
+	h.Write([]byte("\x00pval:"))
+	h.Write([]byte(policyValue))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ComputeContentHash computes the exact SHA-256 hash matching Python's compute_content_hash.
@@ -136,6 +232,8 @@ type DLQRecord struct {
 // DriftItem describes a single discrepancy detected during reconciliation.
 type DriftItem struct {
 	DocID        string `json:"doc_id"`
+	KBID         string `json:"kb_id,omitempty"`
+	SourceSystem string `json:"source_system,omitempty"`
 	DriftType    string `json:"drift_type"` // MISSING | STALE_HASH | ORPHAN_DELETE
 	SourceHash   string `json:"source_hash,omitempty"`
 	IndexedHash  string `json:"indexed_hash,omitempty"`
@@ -144,8 +242,12 @@ type DriftItem struct {
 
 // ReconcileRequest carries an upstream source inventory snapshot for a tenant.
 type ReconcileRequest struct {
-	TenantID  string             `json:"tenant_id"`
-	Documents []DocumentEnvelope `json:"documents"`
+	TenantID          string             `json:"tenant_id"`
+	Documents         []DocumentEnvelope `json:"documents"`
+	KBID              string             `json:"kb_id,omitempty"`
+	SourceSystem      string             `json:"source_system,omitempty"`
+	SourceSystems     []string           `json:"source_systems,omitempty"`
+	AllowOrphanDelete *bool              `json:"allow_orphan_delete,omitempty"`
 }
 
 // OntologyRegisterRequest carries domain ontology terms and aliases for a tenant.
@@ -159,22 +261,27 @@ type IndexedDocumentSummary struct {
 	DocID       string `json:"doc_id"`
 	TenantID    string `json:"tenant_id"`
 	KBID        string `json:"kb_id,omitempty"`
+	Source      string `json:"source,omitempty"`
 	ContentHash string `json:"content_hash"`
 	Version     string `json:"version"`
 }
 
 // ReconcileReport summarizes drift detection and compensating writes.
 type ReconcileReport struct {
-	TenantID       string      `json:"tenant_id"`
-	MissingCount   int         `json:"missing_count"`
-	StaleCount     int         `json:"stale_count"`
-	DeletedCount   int         `json:"deleted_count"`
-	UnchangedCount int         `json:"unchanged_count"`
-	EventsEmitted  int         `json:"events_emitted"`
-	WritesApplied  int         `json:"writes_applied"`
-	DedupSkipped   int         `json:"dedup_skipped"`
-	DLQCount       int         `json:"dlq_count"`
-	DriftItems     []DriftItem `json:"drift_items"`
+	TenantID           string      `json:"tenant_id"`
+	ScopeKBID          string      `json:"scope_kb_id,omitempty"`
+	ScopeSourceSystem  string      `json:"scope_source_system,omitempty"`
+	ScopeSourceSystems []string    `json:"scope_source_systems,omitempty"`
+	AllowOrphanDelete  *bool       `json:"allow_orphan_delete,omitempty"`
+	MissingCount       int         `json:"missing_count"`
+	StaleCount         int         `json:"stale_count"`
+	DeletedCount       int         `json:"deleted_count"`
+	UnchangedCount     int         `json:"unchanged_count"`
+	EventsEmitted      int         `json:"events_emitted"`
+	WritesApplied      int         `json:"writes_applied"`
+	DedupSkipped       int         `json:"dedup_skipped"`
+	DLQCount           int         `json:"dlq_count"`
+	DriftItems         []DriftItem `json:"drift_items"`
 }
 
 // QueryRequest is the external gateway search request contract.

@@ -124,7 +124,7 @@ Follow up with SRE for overrides.
         self.assertIn("TokenVault", ent_scores)
         self.assertIn("HSMCluster", ent_scores)
         self.assertTrue(any("HSMCluster" in p for p in ent_paths["HSMCluster"]))
-        self.assertIn("d3::000", chunk_scores)
+        self.assertIn("t1::d3::000", chunk_scores)
 
         # Delete d2 -> removes TokenVault -> HSMCluster bridge edge
         store.delete_document("t1", "d2")

@@ -50,11 +50,17 @@ class RetrievalAndGenerationTests(unittest.TestCase):
                 acl_scopes=["eng"],
                 version="v1.0",
                 effective_at="2026-01-01T00:00:00Z",
-                raw_content="# Secret\nTenant A data.",
+                raw_content="# Secret\nTenant A data `ERR_TENA_900`.",
             )
         )
-        with self.assertRaises(PermissionError):
-            eng.delete_document("tenant-doc", tenant_id="tenant-b")
+        res = eng.delete_document("tenant-doc", tenant_id="tenant-b")
+        self.assertEqual(res["status"], "not_found")
+        # Tenant A document must remain completely unaffected and retrievable
+        docs_a = eng.list_documents(tenant_id="tenant-a")
+        self.assertEqual(len(docs_a), 1)
+        q_a = eng.query(QueryRequest(query="ERR_TENA_900", tenant_id="tenant-a", acl_scopes=["eng"]))
+        self.assertFalse(q_a.abstained)
+        self.assertIn("ERR_TENA_900", q_a.answer)
 
     def test_acl_isolation_blocks_unauthorized_and_allows_authorized(self) -> None:
         unauth = self.engine.query(
