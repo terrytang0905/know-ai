@@ -902,7 +902,62 @@ class Neo4jGraphStore(GraphStore):
 
         return entity_scores, dict(entity_paths), dict(chunk_scores), dict(chunk_paths)
 
-    def stats(self, tenant_id: str | None = None) -> dict[str, int]:
+    def stats(
+        self,
+        tenant_id: str | None = None,
+        *,
+        allowed_doc_ids: set[str] | None = None,
+    ) -> dict[str, int]:
+        if allowed_doc_ids is not None:
+            allowed_list = sorted(allowed_doc_ids)
+            if not allowed_list:
+                return {"entities": 0, "edges": 0, "chunk_entity_links": 0}
+            params: dict[str, Any] = {"allowed_doc_ids": allowed_list}
+            edge_where = (
+                "WHERE type(r) <> 'MENTIONS' AND ("
+                "r.doc_id IN $allowed_doc_ids OR "
+                "(r.doc_id STARTS WITH '__gov__:' AND s.entity_id IN $allowed_doc_ids AND t.entity_id IN $allowed_doc_ids)"
+                ")"
+            )
+            link_where = "WHERE c.doc_id IN $allowed_doc_ids"
+            if tenant_id:
+                params["tenant_id"] = tenant_id
+                edge_where += " AND s.tenant_id = $tenant_id AND t.tenant_id = $tenant_id AND r.tenant_id = $tenant_id"
+                link_where += " AND c.tenant_id = $tenant_id AND e.tenant_id = $tenant_id"
+            edge_rows = self._run(
+                f"""
+                MATCH (s:Entity)-[r]->(t:Entity)
+                {edge_where}
+                RETURN count(r) AS cnt,
+                       collect(DISTINCT s.entity_id) AS src_ids,
+                       collect(DISTINCT t.entity_id) AS tgt_ids
+                """,
+                params,
+            )
+            link_rows = self._run(
+                f"""
+                MATCH (c:Chunk)-[r:MENTIONS]->(e:Entity)
+                {link_where}
+                RETURN count(r) AS cnt, collect(DISTINCT e.entity_id) AS ent_ids
+                """,
+                params,
+            )
+            ent_set: set[str] = set()
+            edge_cnt = 0
+            if edge_rows:
+                edge_cnt = int(edge_rows[0].get("cnt") or 0)
+                ent_set.update(str(x) for x in (edge_rows[0].get("src_ids") or []) if x)
+                ent_set.update(str(x) for x in (edge_rows[0].get("tgt_ids") or []) if x)
+            link_cnt = 0
+            if link_rows:
+                link_cnt = int(link_rows[0].get("cnt") or 0)
+                ent_set.update(str(x) for x in (link_rows[0].get("ent_ids") or []) if x)
+            return {
+                "entities": len(ent_set),
+                "edges": edge_cnt,
+                "chunk_entity_links": link_cnt,
+            }
+
         if tenant_id:
             ent_rows = self._run(
                 "MATCH (e:Entity {tenant_id: $tenant_id}) RETURN count(e) AS cnt",
@@ -935,27 +990,26 @@ class Neo4jGraphStore(GraphStore):
         *,
         limit_nodes: int = 50,
         limit_edges: int = 100,
+        allowed_doc_ids: set[str] | None = None,
     ) -> dict[str, Any]:
+        if allowed_doc_ids is not None and not allowed_doc_ids:
+            return {"nodes": [], "edges": []}
+
         params: dict[str, Any] = {"limit_nodes": int(limit_nodes), "limit_edges": int(limit_edges)}
         where_tenant = ""
         if tenant_id:
             where_tenant = "WHERE e.tenant_id = $tenant_id"
             params["tenant_id"] = tenant_id
 
-        nodes = self._run(
-            f"""
-            MATCH (e:Entity)
-            {where_tenant}
-            RETURN e.entity_id AS entity_id, e.name AS name, e.entity_type AS entity_type,
-                   e.tenant_id AS tenant_id, coalesce(e.aliases, []) AS aliases
-            ORDER BY e.entity_id
-            LIMIT $limit_nodes
-            """,
-            params,
-        )
         edge_where = "WHERE type(r) <> 'MENTIONS'"
         if tenant_id:
             edge_where += " AND r.tenant_id = $tenant_id"
+        if allowed_doc_ids is not None:
+            params["allowed_doc_ids"] = sorted(allowed_doc_ids)
+            edge_where += (
+                " AND (r.doc_id IN $allowed_doc_ids OR "
+                "(r.doc_id STARTS WITH '__gov__:' AND s.entity_id IN $allowed_doc_ids AND t.entity_id IN $allowed_doc_ids))"
+            )
         edges = self._run(
             f"""
             MATCH (s:Entity)-[r]->(t:Entity)
@@ -967,7 +1021,78 @@ class Neo4jGraphStore(GraphStore):
             """,
             params,
         )
-        return {"nodes": nodes, "edges": edges}
+
+        endpoint_ids = sorted(
+            {
+                eid
+                for e in edges
+                for eid in (e.get("source_id"), e.get("target_id"))
+                if eid
+            }
+        )
+        endpoint_nodes: list[dict[str, Any]] = []
+        if endpoint_ids:
+            ep_params: dict[str, Any] = {"endpoint_ids": endpoint_ids}
+            ep_where = "WHERE e.entity_id IN $endpoint_ids"
+            if tenant_id:
+                ep_where += " AND e.tenant_id = $tenant_id"
+                ep_params["tenant_id"] = tenant_id
+            endpoint_nodes = self._run(
+                f"""
+                MATCH (e:Entity)
+                {ep_where}
+                RETURN e.entity_id AS entity_id, e.name AS name, e.entity_type AS entity_type,
+                       e.tenant_id AS tenant_id, coalesce(e.aliases, []) AS aliases
+                ORDER BY e.entity_id
+                """,
+                ep_params,
+            )
+
+        if allowed_doc_ids is not None:
+            chunk_where = "WHERE c.doc_id IN $allowed_doc_ids"
+            if tenant_id:
+                chunk_where += " AND c.tenant_id = $tenant_id AND e.tenant_id = $tenant_id"
+            general_nodes = self._run(
+                f"""
+                MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)
+                {chunk_where}
+                RETURN DISTINCT e.entity_id AS entity_id, e.name AS name, e.entity_type AS entity_type,
+                       e.tenant_id AS tenant_id, coalesce(e.aliases, []) AS aliases
+                ORDER BY e.entity_id
+                LIMIT $limit_nodes
+                """,
+                params,
+            )
+        else:
+            general_nodes = self._run(
+                f"""
+                MATCH (e:Entity)
+                {where_tenant}
+                RETURN e.entity_id AS entity_id, e.name AS name, e.entity_type AS entity_type,
+                       e.tenant_id AS tenant_id, coalesce(e.aliases, []) AS aliases
+                ORDER BY e.entity_id
+                LIMIT $limit_nodes
+                """,
+                params,
+            )
+
+        merged_nodes: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for n in endpoint_nodes:
+            key = (str(n.get("tenant_id") or ""), str(n.get("entity_id") or ""))
+            if key not in seen:
+                seen.add(key)
+                merged_nodes.append(n)
+        node_cap = max(int(limit_nodes), len(merged_nodes))
+        for n in general_nodes:
+            if len(merged_nodes) >= node_cap:
+                break
+            key = (str(n.get("tenant_id") or ""), str(n.get("entity_id") or ""))
+            if key not in seen:
+                seen.add(key)
+                merged_nodes.append(n)
+
+        return {"nodes": merged_nodes, "edges": edges}
 
     def backend_info(self) -> dict[str, Any]:
         status = "ok"

@@ -1,10 +1,14 @@
 package gateway
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,17 +28,45 @@ var (
 	nonSlugCharPattern = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 )
 
+type auditContextKey struct{}
+
+type auditMeta struct {
+	tenantID string
+	sub      string
+	roles    []string
+}
+
+type auditResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *auditResponseWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func generateRequestID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "req-fallback"
+	}
+	return hex.EncodeToString(b[:])
+}
+
 // Server exposes Know AI's Go HTTP Gateway & Incremental Sync endpoints.
 type Server struct {
-	engine         EngineClient
-	bus            syncengine.EventBus
-	state          *syncengine.IndexState
-	reconciler     *syncengine.Reconciler
-	metrics        *MetricsTracker
-	auth           AuthConfig
-	mux            *http.ServeMux
-	allowedOrigins map[string]struct{}
-	nowFn          func() time.Time
+	engine             EngineClient
+	bus                syncengine.EventBus
+	state              *syncengine.IndexState
+	reconciler         *syncengine.Reconciler
+	metrics            *MetricsTracker
+	auth               AuthConfig
+	mux                *http.ServeMux
+	allowedOrigins     map[string]struct{}
+	allowLocalhostCORS bool
+	logger             *slog.Logger
+	nowFn              func() time.Time
 }
 
 // ParseAllowedOrigins splits a comma-separated CORS_ALLOWED_ORIGINS value into normalized origins.
@@ -53,13 +85,24 @@ func ParseAllowedOrigins(raw string) []string {
 	return out
 }
 
-// NewServer constructs a configured Gateway HTTP handler loading auth settings from env.
-func NewServer(engine EngineClient, bus syncengine.EventBus, state *syncengine.IndexState) *Server {
+// TryNewServer constructs a configured Gateway HTTP handler loading auth settings from env,
+// failing closed if environment authentication settings are invalid.
+func TryNewServer(engine EngineClient, bus syncengine.EventBus, state *syncengine.IndexState) (*Server, error) {
 	authCfg, err := LoadAuthConfigFromEnv()
 	if err != nil {
-		authCfg = DefaultDevAuthConfig()
+		return nil, err
 	}
-	return NewServerWithAuth(engine, bus, state, authCfg)
+	return NewServerWithAuth(engine, bus, state, authCfg), nil
+}
+
+// NewServer constructs a configured Gateway HTTP handler loading auth settings from env.
+// It fails closed (panics) rather than silently downgrading to dev-header if auth env config is invalid.
+func NewServer(engine EngineClient, bus syncengine.EventBus, state *syncengine.IndexState) *Server {
+	srv, err := TryNewServer(engine, bus, state)
+	if err != nil {
+		panic("know-ai gateway: fail-closed auth configuration error: " + err.Error())
+	}
+	return srv
 }
 
 // NewServerWithAuth constructs a configured Gateway HTTP handler with explicit AuthConfig.
@@ -77,17 +120,21 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 		authCfg.JWTIssuer = "know-ai"
 	}
 	s := &Server{
-		engine:         engine,
-		bus:            bus,
-		state:          state,
-		reconciler:     syncengine.NewReconciler(bus, state, engine),
-		metrics:        NewMetricsTracker(),
-		auth:           authCfg,
-		mux:            http.NewServeMux(),
-		allowedOrigins: make(map[string]struct{}),
-		nowFn:          time.Now,
+		engine:             engine,
+		bus:                bus,
+		state:              state,
+		reconciler:         syncengine.NewReconciler(bus, state, engine),
+		metrics:            NewMetricsTracker(),
+		auth:               authCfg,
+		mux:                http.NewServeMux(),
+		allowedOrigins:     make(map[string]struct{}),
+		allowLocalhostCORS: parseEnvBool("CORS_ALLOW_LOCALHOST", true),
+		logger:             slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+		nowFn:              time.Now,
 	}
 	s.SetAllowedOrigins(ParseAllowedOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")))
+	s.mux.HandleFunc("/livez", s.handleLivez)
+	s.mux.HandleFunc("/readyz", s.handleReadyz)
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	s.mux.HandleFunc("/v1/auth/dev-token", s.handleDevToken)
 	s.mux.HandleFunc("/v1/ingest", s.handleIngest)
@@ -95,8 +142,8 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 	s.mux.HandleFunc("/v1/ontology", s.handleOntology)
 	s.mux.HandleFunc("/v1/query", s.handleQuery)
 	s.mux.HandleFunc("/v1/metrics", s.handleMetrics)
-	s.mux.HandleFunc("/v1/admin/overview", s.handleOverview)
-	s.mux.HandleFunc("/v1/corpus/overview", s.handleOverview)
+	s.mux.HandleFunc("/v1/admin/overview", s.handleAdminOverview)
+	s.mux.HandleFunc("/v1/corpus/overview", s.handleCorpusOverview)
 	s.mux.HandleFunc("/v1/corpus/samples", s.handleCorpusSamples)
 	s.mux.HandleFunc("/v1/eval/ablations", s.handleAblations)
 	s.mux.HandleFunc("/v1/kbs", s.handleKBs)
@@ -107,6 +154,18 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 	s.mux.HandleFunc("/v1/skills/", s.handleSkillSubroutes)
 	s.mux.HandleFunc("/v1/context/assemble", s.handleContextAssemble)
 	return s
+}
+
+// SetLogger overrides the structured JSON audit logger (useful in tests).
+func (s *Server) SetLogger(logger *slog.Logger) {
+	if logger != nil {
+		s.logger = logger
+	}
+}
+
+// SetAllowLocalhostCORS controls whether http://localhost:* and http://127.0.0.1:* are implicitly allowed by CORS.
+func (s *Server) SetAllowLocalhostCORS(allow bool) {
+	s.allowLocalhostCORS = allow
 }
 
 func (s *Server) authenticateRequest(w http.ResponseWriter, r *http.Request) (*JWTClaims, bool) {
@@ -122,6 +181,11 @@ func (s *Server) authenticateRequest(w http.ResponseWriter, r *http.Request) (*J
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized: " + err.Error()})
 		return nil, false
+	}
+	if meta, ok := r.Context().Value(auditContextKey{}).(*auditMeta); ok && meta != nil {
+		meta.tenantID = claims.TenantID
+		meta.sub = claims.Sub
+		meta.roles = append([]string(nil), claims.Roles...)
 	}
 	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
 	if headerTenant != "" && headerTenant != claims.TenantID {
@@ -171,7 +235,7 @@ func (s *Server) isAllowedOrigin(origin string) bool {
 	if norm == "" {
 		return false
 	}
-	if isAllowedLocalOrigin(norm) {
+	if s.allowLocalhostCORS && isAllowedLocalOrigin(norm) {
 		return true
 	}
 	_, ok := s.allowedOrigins[norm]
@@ -179,31 +243,69 @@ func (s *Server) isAllowedOrigin(origin string) bool {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	reqID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+	if reqID == "" || len(reqID) > 128 {
+		reqID = generateRequestID()
+	}
+	w.Header().Set("X-Request-ID", reqID)
+
+	meta := &auditMeta{
+		tenantID: strings.TrimSpace(r.Header.Get("X-Tenant-ID")),
+	}
+	r = r.WithContext(context.WithValue(r.Context(), auditContextKey{}, meta))
+	aw := &auditResponseWriter{ResponseWriter: w, status: http.StatusOK}
+
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if s.isAllowedOrigin(origin) {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tenant-ID, X-User-ID, Authorization")
+		aw.Header().Set("Access-Control-Allow-Origin", origin)
+		aw.Header().Set("Vary", "Origin")
+		aw.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		aw.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tenant-ID, X-User-ID, Authorization, X-Request-ID")
 	}
 	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		aw.WriteHeader(http.StatusNoContent)
+	} else {
+		s.mux.ServeHTTP(aw, r)
 	}
-	s.mux.ServeHTTP(w, r)
+
+	if s.logger != nil {
+		roles := meta.roles
+		if roles == nil {
+			roles = []string{}
+		}
+		s.logger.Info(
+			"http_access",
+			"request_id", reqID,
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", aw.status,
+			"latency_ms", round3(elapsedMs(start)),
+			"tenant_id", meta.tenantID,
+			"sub", meta.sub,
+			"roles", roles,
+		)
+	}
 }
 
-func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLivez(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"service": "gateway-sync",
+	})
+}
+
+func (s *Server) buildHealthPayload(ctx context.Context) (map[string]any, bool) {
 	engineStatus := "ok"
 	var engineBackends any
 	var engineHydration any
 	if s.engine != nil {
 		if insp, ok := s.engine.(EngineInspector); ok {
-			details, err := insp.HealthDetails(r.Context())
+			details, err := insp.HealthDetails(ctx)
 			if err != nil {
 				engineStatus = "degraded: " + err.Error()
 			} else if details != nil {
@@ -214,20 +316,23 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 					engineHydration = h
 				}
 			}
-		} else if err := s.engine.Healthz(r.Context()); err != nil {
+		} else if err := s.engine.Healthz(ctx); err != nil {
 			engineStatus = "degraded: " + err.Error()
 		}
 	}
 
 	busName, busInfo := syncengine.BackendInfoOf(s.bus)
 	if checker, ok := s.bus.(syncengine.HealthChecker); ok {
-		if err := checker.HealthCheck(r.Context()); err != nil {
+		if err := checker.HealthCheck(ctx); err != nil {
 			busInfo["status"] = "degraded: " + err.Error()
 		}
 	}
+	busStatus, _ := busInfo["status"].(string)
+	ready := engineStatus == "ok" && (busStatus == "" || busStatus == "ok")
 
 	payload := map[string]any{
 		"status":              "ok",
+		"ready":               ready,
 		"service":             "gateway-sync",
 		"engine_status":       engineStatus,
 		"event_bus_backend":   busName,
@@ -243,6 +348,30 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	if engineHydration != nil {
 		payload["engine_hydration"] = engineHydration
 	}
+	return payload, ready
+}
+
+func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	payload, ready := s.buildHealthPayload(r.Context())
+	if !ready {
+		payload["status"] = "not_ready"
+		writeJSON(w, http.StatusServiceUnavailable, payload)
+		return
+	}
+	payload["status"] = "ready"
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	payload, _ := s.buildHealthPayload(r.Context())
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -462,7 +591,12 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	report, err := s.reconciler.Reconcile(r.Context(), req.TenantID, req.Documents)
+	report, err := s.reconciler.ReconcileWithOptions(r.Context(), req.TenantID, req.Documents, syncengine.ReconcileOptions{
+		KBID:              req.KBID,
+		SourceSystem:      req.SourceSystem,
+		SourceSystems:     req.SourceSystems,
+		AllowOrphanDelete: req.AllowOrphanDelete,
+	})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "report": report})
 		return
@@ -673,7 +807,7 @@ func (s *Server) handleCorpusSamples(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
@@ -682,6 +816,26 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requireRoles(w, claims, "admin") {
+		return
+	}
+	s.serveOverview(w, r, claims, true)
+}
+
+func (s *Server) handleCorpusOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	claims, ok := s.authenticateRequest(w, r)
+	if !ok {
+		return
+	}
+	isAdmin := claims == nil || claims.HasAnyRole("admin")
+	s.serveOverview(w, r, claims, isAdmin)
+}
+
+func (s *Server) serveOverview(w http.ResponseWriter, r *http.Request, claims *JWTClaims, isAdmin bool) {
 	queryTenant := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
 	if claims != nil {
@@ -696,6 +850,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		tenantID = headerTenant
 	}
 
+	var aclScopes []string
+	if claims != nil {
+		aclScopes = claims.SanitizedACLScopes()
+	}
+
 	busName, busInfo := syncengine.BackendInfoOf(s.bus)
 	result := map[string]any{
 		"service":           "gateway-sync",
@@ -704,7 +863,20 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"gateway_metrics":   s.metrics.Snapshot(s.bus),
 	}
 
-	if insp, ok := s.engine.(EngineInspector); ok {
+	if scopedInsp, ok := s.engine.(EngineScopedInspector); ok {
+		overview, err := scopedInsp.OverviewScoped(r.Context(), tenantID, aclScopes, isAdmin)
+		if err != nil {
+			status := http.StatusBadGateway
+			if errors.Is(err, ErrUpstreamTimeout) {
+				status = http.StatusGatewayTimeout
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+		for k, v := range overview {
+			result[k] = v
+		}
+	} else if insp, ok := s.engine.(EngineInspector); ok {
 		overview, err := insp.Overview(r.Context(), tenantID)
 		if err != nil {
 			status := http.StatusBadGateway
@@ -924,7 +1096,17 @@ func (s *Server) handleKBSubroutes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
-		res, err := kbClient.ListKBDocuments(r.Context(), tenantID, kbID, statusFilter)
+		isAdmin := claims == nil || claims.HasAnyRole("admin")
+		var aclScopes []string
+		if claims != nil {
+			aclScopes = claims.SanitizedACLScopes()
+		}
+		var res map[string]any
+		if scopedClient, ok := s.engine.(EngineScopedKBClient); ok {
+			res, err = scopedClient.ListKBDocumentsScoped(r.Context(), tenantID, kbID, statusFilter, aclScopes, isAdmin)
+		} else {
+			res, err = kbClient.ListKBDocuments(r.Context(), tenantID, kbID, statusFilter)
+		}
 		if err != nil {
 			writeJSON(w, engineErrStatus(err), map[string]string{"error": err.Error()})
 			return

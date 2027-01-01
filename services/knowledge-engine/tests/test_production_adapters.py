@@ -525,6 +525,23 @@ class FakeNeo4jSession:
                     cnt += len(euids)
             return [{"cnt": cnt}]
 
+        if "e.entity_id IN $endpoint_ids" in q:
+            t = params.get("tenant_id")
+            ep_ids = set(params.get("endpoint_ids") or [])
+            nodes = [
+                {
+                    "entity_id": e["entity_id"],
+                    "name": e["name"],
+                    "entity_type": e["entity_type"],
+                    "tenant_id": e["tenant_id"],
+                    "aliases": list(e["aliases"]),
+                }
+                for e in self.driver.entities.values()
+                if e["entity_id"] in ep_ids and (t is None or e["tenant_id"] == t)
+            ]
+            nodes.sort(key=lambda n: n["entity_id"])
+            return nodes
+
         if "ORDER BY e.entity_id LIMIT $limit_nodes" in q:
             t = params.get("tenant_id")
             nodes = [
@@ -760,7 +777,7 @@ class ProductionAdapterTests(unittest.TestCase):
             "d1",
             [EntityNode(entity_id="OrderGateway", name="OrderGateway", entity_type="Service", aliases=["OGW"], tenant_id="t1")],
             [RelationEdge(source_id="OrderGateway", relation="DEPENDS_ON", target_id="TokenVault", doc_id="d1", tenant_id="t1")],
-            {"d1::000": ["OrderGateway", "TokenVault"]},
+            {"t1::d1::000": ["OrderGateway", "TokenVault"]},
         )
         self.assertEqual(neo_store.stats(tenant_id="t1")["edges"], before_stats["edges"])
 
@@ -858,6 +875,91 @@ class ProductionAdapterTests(unittest.TestCase):
             server.server_close()
             th.join(timeout=2.0)
             eng.close()
+
+    def test_overview_prioritizes_edge_endpoint_nodes_for_supersedes_and_conflicts(self) -> None:
+        from know_ai.compiler.ontology import InMemoryGraphStore
+
+        for backend_name in ("memory", "neo4j"):
+            with self.subTest(backend=backend_name):
+                if backend_name == "memory":
+                    gstore = InMemoryGraphStore()
+                    eng = KnowledgeEngine(graph_store=gstore, reference_time="2026-06-01T00:00:00Z")
+                else:
+                    fake_milvus = FakeMilvusClient()
+                    fake_neo4j = FakeNeo4jDriver()
+                    embedder = DeterministicDenseEmbedder()
+                    vstore = MilvusVectorStore(
+                        uri="http://fake:19530",
+                        collection_name="overview_ep_test",
+                        embedder=embedder,
+                        client=fake_milvus,
+                    )
+                    gstore = Neo4jGraphStore(uri="bolt://fake:7687", driver=fake_neo4j)
+                    eng = KnowledgeEngine(
+                        embedder=embedder,
+                        vector_store=vstore,
+                        graph_store=gstore,
+                        reference_time="2026-06-01T00:00:00Z",
+                    )
+
+                try:
+                    # Insert 55 alphabetically-earlier entities ("Entity_00".."Entity_54") that sort before lowercase "pol-..."
+                    for i in range(55):
+                        gstore.upsert_entity(
+                            EntityNode(
+                                entity_id=f"Entity_{i:02d}",
+                                name=f"Entity {i:02d}",
+                                entity_type="Service",
+                                aliases=[],
+                                tenant_id="acme",
+                            )
+                        )
+                    # Add SUPERSEDES and CONFLICTS_WITH endpoints that sort AFTER Entity_54
+                    for doc_eid in (
+                        "pol-data-retention-v1",
+                        "pol-data-retention-v2",
+                        "pol-vendor-access-ops",
+                        "pol-vendor-access-sec",
+                    ):
+                        gstore.upsert_entity(
+                            EntityNode(
+                                entity_id=doc_eid,
+                                name=doc_eid,
+                                entity_type="Document",
+                                aliases=[],
+                                tenant_id="acme",
+                            )
+                        )
+                    gstore.upsert_edge(
+                        RelationEdge(
+                            source_id="pol-data-retention-v2",
+                            relation="SUPERSEDES",
+                            target_id="pol-data-retention-v1",
+                            doc_id="pol-data-retention-v2",
+                            tenant_id="acme",
+                        )
+                    )
+                    gstore.upsert_edge(
+                        RelationEdge(
+                            source_id="pol-vendor-access-ops",
+                            relation="CONFLICTS_WITH",
+                            target_id="pol-vendor-access-sec",
+                            doc_id="pol-vendor-access-ops",
+                            tenant_id="acme",
+                        )
+                    )
+
+                    ov = eng.overview(tenant_id="acme")
+                    node_ids = {n["entity_id"] for n in ov["graph"]["nodes"]}
+                    edges = ov["graph"]["edges"]
+                    relations = {e["relation"] for e in edges}
+                    self.assertIn("SUPERSEDES", relations)
+                    self.assertIn("CONFLICTS_WITH", relations)
+                    for edge in edges:
+                        self.assertIn(edge["source_id"], node_ids)
+                        self.assertIn(edge["target_id"], node_ids)
+                finally:
+                    eng.close()
 
     def test_backend_factories_env_validation(self) -> None:
         prev = {k: os.environ.get(k) for k in ("VECTOR_STORE_BACKEND", "GRAPH_STORE_BACKEND")}

@@ -7,19 +7,16 @@ import { MemoryConsole } from "./components/MemoryConsole";
 import { RetrievalWorkbench } from "./components/RetrievalWorkbench";
 import { SkillContextConsole } from "./components/SkillContextConsole";
 import { SyncConsole } from "./components/SyncConsole";
+import {
+  APP_SUBTITLE_ZH,
+  APP_TITLE_ZH,
+  DEMO_PERSONAS_ZH,
+  NAV_TABS_ZH,
+  buildBackendBadges,
+} from "./i18n.zh";
 import type { AuthState, HealthzResponse } from "./types";
 
 type TabId = "workbench" | "kbs" | "memory" | "skills" | "sync" | "compiler" | "ablation";
-
-const DEMO_PERSONAS = [
-  { id: "admin", label: "Admin (all scopes, admin+sync)" },
-  { id: "executive", label: "Executive (exec-confidential, reader)" },
-  { id: "security", label: "Security (security+eng, reader)" },
-  { id: "engineering", label: "Engineering (eng+public, reader)" },
-  { id: "support", label: "Support (support+public, reader)" },
-  { id: "other-tenant", label: "Other Tenant (globex-inc, reader)" },
-  { id: "custom", label: "Custom Bearer Token..." },
-];
 
 const INITIAL_AUTH: AuthState = {
   mode: "dev-header",
@@ -51,7 +48,7 @@ export function App() {
       return;
     }
     if (!devAuthEnabled) {
-      setAuthError("Dev token minter is disabled on this server; paste a custom Bearer JWT.");
+      setAuthError("当前服务端已关闭开发令牌签发接口，请粘贴自定义 Bearer JWT。");
       return;
     }
     setAuthBusy(true);
@@ -76,7 +73,7 @@ export function App() {
   function applyCustomToken() {
     const trimmed = customTokenInput.trim().replace(/^Bearer\s+/i, "");
     if (!trimmed) {
-      setAuthError("Please paste a valid HS256 Bearer JWT.");
+      setAuthError("请粘贴有效的 HS256 Bearer JWT 令牌。");
       return;
     }
     setAuthError(null);
@@ -158,13 +155,7 @@ export function App() {
     };
   }, []);
 
-  const busName = health?.event_bus_backend || health?.event_bus?.backend || "offline";
-  const embName = health?.engine_backends?.embedder?.backend || "offline";
-  const vecName = health?.engine_backends?.vector_store?.backend || "offline";
-  const graphName = health?.engine_backends?.graph_store?.backend || "offline";
-  const rerankName = health?.engine_backends?.reranker?.backend || "offline";
-  const genName = health?.engine_backends?.generator?.backend || "offline";
-  const authModeLabel = health?.auth_mode || auth.mode;
+  const headerBadges = buildBackendBadges(health, null, auth.mode, true);
 
   return (
     <div className="app-shell">
@@ -172,24 +163,22 @@ export function App() {
         <div className="brand">
           <div className="brand-mark">KA</div>
           <div>
-            <h1>Know AI Console</h1>
-            <div className="subtitle">veKnow 4-Layer Enterprise Knowledge Intelligence — Debugging &amp; Evaluation</div>
+            <h1>{APP_TITLE_ZH}</h1>
+            <div className="subtitle">{APP_SUBTITLE_ZH}</div>
           </div>
         </div>
 
         <div className="badge-row" data-testid="header-backend-badges">
-          <span className={`badge ${health?.status === "ok" ? "ok" : "err"}`}>
-            gateway: {health?.status || "unreachable"}
-          </span>
-          <span className={`badge ${authModeLabel === "jwt" ? "ok" : "warn"}`} data-testid="badge-auth-mode">
-            auth: {authModeLabel}
-          </span>
-          <span className="badge info">bus: {busName}</span>
-          <span className="badge info" data-testid="badge-embedder">embedder: {embName}</span>
-          <span className="badge info">vector: {vecName}</span>
-          <span className="badge info">graph: {graphName}</span>
-          <span className="badge purple">reranker: {rerankName}</span>
-          <span className="badge purple" data-testid="badge-generator">generator: {genName}</span>
+          {headerBadges.map((b) => (
+            <span
+              key={b.key}
+              className={`badge ${b.tone}`}
+              data-testid={b.testId}
+              title={b.tooltip}
+            >
+              {b.label}: {b.value}
+            </span>
+          ))}
         </div>
       </header>
 
@@ -197,14 +186,14 @@ export function App() {
         <div className="auth-bar" data-testid="jwt-auth-bar">
           <div className="auth-bar-controls">
             <label className="auth-label">
-              JWT Persona
+              {auth.devAuthEnabled ? "JWT 演示身份（服务端强校验）" : "JWT 身份认证（已关闭免密签发）"}
               <select
                 data-testid="select-auth-persona"
                 value={auth.persona}
                 disabled={authBusy}
                 onChange={(e) => void selectPersona(e.target.value, auth.devAuthEnabled)}
               >
-                {DEMO_PERSONAS.filter((p) => auth.devAuthEnabled || p.id === "custom").map((p) => (
+                {DEMO_PERSONAS_ZH.filter((p) => auth.devAuthEnabled || p.id === "custom").map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.label}
                   </option>
@@ -219,8 +208,8 @@ export function App() {
                   data-testid="input-custom-token"
                   value={customTokenInput}
                   onChange={(e) => setCustomTokenInput(e.target.value)}
-                  placeholder="Paste Bearer JWT..."
-                  style={{ width: 280 }}
+                  placeholder="粘贴 Bearer JWT 令牌..."
+                  style={{ width: 280, maxWidth: "100%" }}
                 />
                 <button
                   type="button"
@@ -228,7 +217,7 @@ export function App() {
                   data-testid="btn-apply-custom-token"
                   onClick={applyCustomToken}
                 >
-                  Apply Token
+                  应用令牌
                 </button>
               </div>
             )}
@@ -237,15 +226,36 @@ export function App() {
           <div className="badge-row" data-testid="active-jwt-claims">
             {auth.claims ? (
               <>
-                <span className="badge ok" data-testid="badge-jwt-sub">user: {auth.claims.sub || "—"}</span>
-                <span className="badge ok">tenant: {auth.claims.tenant_id || "—"}</span>
-                <span className="badge purple">roles: {(auth.claims.roles || []).join(", ") || "none"}</span>
-                <span className="badge info">scopes: {(auth.claims.acl_scopes || []).join(", ") || "none"}</span>
+                <span className="badge ok" data-testid="badge-jwt-sub" title="当前 JWT 主体用户 (sub)，用于分层记忆隔离">
+                  用户: {auth.claims.sub || "—"}
+                </span>
+                <span className="badge ok" title="当前 JWT 所属租户 (tenant_id)">
+                  租户: {auth.claims.tenant_id || "—"}
+                </span>
+                <span className="badge purple" title="RBAC 角色（写操作需 admin 或 sync 角色）">
+                  角色: {(auth.claims.roles || []).join(", ") || "无"}
+                </span>
+                <span className="badge info" title="当前身份具备的 ACL 权限范围">
+                  ACL 权限 ({(auth.claims.acl_scopes || []).length}): {(auth.claims.acl_scopes || []).join(", ") || "无"}
+                </span>
               </>
             ) : (
-              <span className="badge warn">No active JWT token</span>
+              <span className="badge warn">
+                {auth.devAuthEnabled ? "当前未加载有效 JWT 令牌" : "已关闭免密开发令牌 · 请粘贴 Bearer JWT 登录"}
+              </span>
             )}
           </div>
+
+          {!auth.devAuthEnabled && !auth.token && (
+            <div
+              className="alert warn"
+              data-testid="dev-auth-disabled-hint"
+              style={{ marginTop: 8, marginBottom: 0, width: "100%" }}
+            >
+              当前服务端已关闭免密 <code>dev-token</code> 签发接口。请通过运维脚本（如{" "}
+              <code>python3 scripts/mint_jwt.py --persona admin</code>）或认证中心获取 Bearer JWT，粘贴至上方输入框并点击「应用令牌」后即可访问控制台。
+            </div>
+          )}
 
           {authError && (
             <div className="alert err" style={{ marginTop: 8, marginBottom: 0, width: "100%" }}>
@@ -255,14 +265,14 @@ export function App() {
         </div>
       )}
 
-      <nav className="nav-tabs" aria-label="Console views">
+      <nav className="nav-tabs" aria-label="控制台主导航">
         <button
           type="button"
           className={`nav-tab ${activeTab === "workbench" ? "active" : ""}`}
           data-testid="tab-workbench"
           onClick={() => setActiveTab("workbench")}
         >
-          1. Retrieval &amp; Grounding
+          {NAV_TABS_ZH.workbench}
         </button>
         <button
           type="button"
@@ -270,7 +280,7 @@ export function App() {
           data-testid="tab-sync"
           onClick={() => setActiveTab("sync")}
         >
-          2. Sync &amp; Reconcile
+          {NAV_TABS_ZH.sync}
         </button>
         <button
           type="button"
@@ -278,7 +288,7 @@ export function App() {
           data-testid="tab-compiler"
           onClick={() => setActiveTab("compiler")}
         >
-          3. Compiler &amp; Ontology Graph
+          {NAV_TABS_ZH.compiler}
         </button>
         <button
           type="button"
@@ -286,7 +296,7 @@ export function App() {
           data-testid="tab-ablation"
           onClick={() => setActiveTab("ablation")}
         >
-          4. Golden Dataset Ablation
+          {NAV_TABS_ZH.ablation}
         </button>
         <button
           type="button"
@@ -294,7 +304,7 @@ export function App() {
           data-testid="tab-kbs"
           onClick={() => setActiveTab("kbs")}
         >
-          5. Knowledge Bases
+          {NAV_TABS_ZH.kbs}
         </button>
         <button
           type="button"
@@ -302,7 +312,7 @@ export function App() {
           data-testid="tab-memory"
           onClick={() => setActiveTab("memory")}
         >
-          6. Memory
+          {NAV_TABS_ZH.memory}
         </button>
         <button
           type="button"
@@ -310,20 +320,29 @@ export function App() {
           data-testid="tab-skills-context"
           onClick={() => setActiveTab("skills")}
         >
-          7. Skills &amp; Context
+          {NAV_TABS_ZH.skills}
         </button>
       </nav>
 
       <main className="main-content">
         {!authReady ? (
           <div className="card">
-            <div className="muted">Initializing Know AI session...</div>
+            <div className="muted">正在初始化 Know AI 会话与后端健康状态...</div>
+          </div>
+        ) : auth.mode === "jwt" && !auth.token ? (
+          <div className="card" data-testid="jwt-login-gate">
+            <h2>请粘贴 Bearer JWT 令牌以进入控制台</h2>
+            <p className="muted">
+              当前环境已启用 JWT 强校验并关闭免密 <code>/v1/auth/dev-token</code> 签发接口。请使用{" "}
+              <code>python3 scripts/mint_jwt.py --persona admin</code> 签发令牌后粘贴到顶部认证栏并点击「应用令牌」。
+            </p>
           </div>
         ) : (
           <>
             {activeTab === "workbench" && (
               <RetrievalWorkbench
                 auth={auth}
+                health={health}
                 refreshKey={refreshKey}
                 onQueryComplete={() => {
                   void refreshHealth();
@@ -372,7 +391,7 @@ export function App() {
               />
             )}
             {activeTab === "compiler" && (
-              <CompilerGraphExplorer auth={auth} refreshKey={refreshKey} />
+              <CompilerGraphExplorer auth={auth} health={health} refreshKey={refreshKey} />
             )}
             {activeTab === "ablation" && <AblationDashboard />}
           </>

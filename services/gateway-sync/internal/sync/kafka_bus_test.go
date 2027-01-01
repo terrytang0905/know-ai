@@ -307,6 +307,231 @@ func TestKafkaEventBusWithReconcilerRace(t *testing.T) {
 	}
 }
 
+type delayedAckBrokerWriter struct {
+	topic        *fakeBrokerTopic
+	onAfterWrite func(msg kafka.Message)
+}
+
+func (w *delayedAckBrokerWriter) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
+	if err := w.topic.WriteMessages(ctx, msgs...); err != nil {
+		return err
+	}
+	if w.onAfterWrite != nil {
+		for _, m := range msgs {
+			w.onAfterWrite(m)
+		}
+	}
+	return nil
+}
+
+func (w *delayedAckBrokerWriter) Close() error { return nil }
+
+func TestKafkaEventBusConsumeBeforePublishAckNoTimeout(t *testing.T) {
+	ctx := context.Background()
+	syncTopic := &fakeBrokerTopic{}
+	dlqTopic := &fakeBrokerTopic{}
+	reader := &fakeBrokerReader{topic: syncTopic}
+
+	msg2Written := make(chan struct{}, 1)
+	msg2Consumed := make(chan struct{}, 1)
+
+	writer := &delayedAckBrokerWriter{
+		topic: syncTopic,
+		onAfterWrite: func(m kafka.Message) {
+			if string(m.Key) == "doc-delayed" {
+				// Message is already readable in Kafka, but producer ack is delayed until AFTER Consume finishes it.
+				msg2Written <- struct{}{}
+				<-msg2Consumed
+			}
+		},
+	}
+
+	bus := newKafkaEventBusWithTransport(KafkaConfig{
+		Brokers:      []string{"fake:9092"},
+		SyncTopic:    DefaultKafkaSyncTopic,
+		DLQTopic:     DefaultKafkaDLQTopic,
+		GroupID:      "consume-before-ack-group",
+		MaxRetries:   2,
+		ReadTimeout:  250 * time.Millisecond,
+		WriteTimeout: 2 * time.Second,
+	}, writer, dlqTopic, reader)
+	defer bus.Close()
+
+	// Publish first event normally (so Consume enters loop with pending=1)
+	ev1 := model.SyncEvent{Op: model.OpUpsert, TenantID: "acme", DocID: "doc-first", ContentHash: "h1"}
+	if pub, err := bus.Publish(ctx, ev1); err != nil || !pub {
+		t.Fatalf("publish ev1 failed: pub=%v err=%v", pub, err)
+	}
+
+	// Start publishing second event whose write-ack is delayed AFTER broker append
+	pub2Done := make(chan error, 1)
+	go func() {
+		ev2 := model.SyncEvent{Op: model.OpUpsert, TenantID: "acme", DocID: "doc-delayed", ContentHash: "h2"}
+		pub, err := bus.Publish(ctx, ev2)
+		if err != nil {
+			pub2Done <- err
+			return
+		}
+		if !pub {
+			pub2Done <- errors.New("expected ev2 published=true")
+			return
+		}
+		pub2Done <- nil
+	}()
+
+	<-msg2Written
+
+	// Consume both messages (ev1 + ev2) BEFORE Publish(ev2) gets its ack!
+	bus.cfg.DrainEmptyTimeout = 20 * time.Millisecond
+	var handled []string
+	applied, failed, err := bus.Consume(ctx, func(ctx context.Context, ev model.SyncEvent) error {
+		handled = append(handled, ev.DocID)
+		return nil
+	})
+	bus.cfg.DrainEmptyTimeout = 0
+	if err != nil {
+		t.Fatalf("first consume failed: %v", err)
+	}
+	if applied != 2 || failed != 0 || len(handled) != 2 {
+		t.Fatalf("expected both ev1 and ev2 consumed, got applied=%d failed=%d handled=%v", applied, failed, handled)
+	}
+
+	// Now unblock Publish(ev2)'s write ack
+	msg2Consumed <- struct{}{}
+	if err := <-pub2Done; err != nil {
+		t.Fatalf("publish ev2 failed: %v", err)
+	}
+
+	// Verify zero dangling pendingIDs / inFlightIDs / ackedIDs and next Consume does NOT timeout!
+	bus.mu.Lock()
+	pLen, fLen, aLen := len(bus.pendingIDs), len(bus.inFlightIDs), len(bus.ackedIDs)
+	bus.mu.Unlock()
+	if pLen != 0 || fLen != 0 || aLen != 0 {
+		t.Fatalf("expected zero dangling tracking IDs, got pending=%d inFlight=%d acked=%d", pLen, fLen, aLen)
+	}
+
+	applied2, failed2, err2 := bus.Consume(ctx, func(ctx context.Context, ev model.SyncEvent) error {
+		t.Errorf("unexpected extra event consumed: %+v", ev)
+		return nil
+	})
+	if err2 != nil || applied2 != 0 || failed2 != 0 {
+		t.Fatalf("expected clean immediate second Consume without timeout, got applied=%d failed=%d err=%v", applied2, failed2, err2)
+	}
+}
+
+func TestKafkaEventBusPublishFailureRollbackAndRetry(t *testing.T) {
+	ctx := context.Background()
+	syncTopic := &fakeBrokerTopic{failErr: errors.New("broker write unavailable")}
+	dlqTopic := &fakeBrokerTopic{}
+	reader := &fakeBrokerReader{topic: syncTopic}
+	bus := newKafkaEventBusWithTransport(KafkaConfig{
+		Brokers:      []string{"fake:9092"},
+		SyncTopic:    DefaultKafkaSyncTopic,
+		DLQTopic:     DefaultKafkaDLQTopic,
+		GroupID:      "rollback-group",
+		MaxRetries:   2,
+		ReadTimeout:  200 * time.Millisecond,
+		WriteTimeout: 1 * time.Second,
+	}, syncTopic, dlqTopic, reader)
+	defer bus.Close()
+
+	ev := model.SyncEvent{Op: model.OpUpsert, TenantID: "acme", DocID: "doc-retry", ContentHash: "h-retry"}
+	pub, err := bus.Publish(ctx, ev)
+	if err == nil || pub {
+		t.Fatalf("expected publish error when broker fails, got pub=%v err=%v", pub, err)
+	}
+
+	// Verify rollback left zero leaked pending/inFlight/dedup state
+	bus.mu.Lock()
+	leakedPending := len(bus.pendingIDs)
+	leakedInFlight := len(bus.inFlightIDs)
+	leakedDedup := len(bus.dedupKeys)
+	bus.mu.Unlock()
+	if leakedPending != 0 || leakedInFlight != 0 || leakedDedup != 0 {
+		t.Fatalf("rollback leaked state: pending=%d inFlight=%d dedup=%d", leakedPending, leakedInFlight, leakedDedup)
+	}
+
+	// Consume should return immediately (not hang on leaked pendingID)
+	if a, f, err := bus.Consume(ctx, func(ctx context.Context, e model.SyncEvent) error { return nil }); err != nil || a != 0 || f != 0 {
+		t.Fatalf("consume after failed publish should be immediate no-op, got a=%d f=%d err=%v", a, f, err)
+	}
+
+	// Recover broker and retry same event -> MUST publish and apply cleanly!
+	syncTopic.mu.Lock()
+	syncTopic.failErr = nil
+	syncTopic.mu.Unlock()
+
+	pub2, err := bus.Publish(ctx, ev)
+	if err != nil || !pub2 {
+		t.Fatalf("retry publish failed: pub=%v err=%v", pub2, err)
+	}
+	applied, failed, err := bus.Consume(ctx, func(ctx context.Context, e model.SyncEvent) error { return nil })
+	if err != nil || applied != 1 || failed != 0 {
+		t.Fatalf("retry consume failed: applied=%d failed=%d err=%v", applied, failed, err)
+	}
+}
+
+func TestKafkaEventBusConcurrentPublishConsumeReplayRace(t *testing.T) {
+	ctx := context.Background()
+	syncTopic := &fakeBrokerTopic{}
+	dlqTopic := &fakeBrokerTopic{}
+	reader := &fakeBrokerReader{topic: syncTopic}
+
+	writer := &delayedAckBrokerWriter{
+		topic: syncTopic,
+		onAfterWrite: func(m kafka.Message) {
+			// Inject small post-append ack jitter to exercise concurrent consume-before-ack windows
+			time.Sleep(3 * time.Millisecond)
+		},
+	}
+
+	bus := newKafkaEventBusWithTransport(KafkaConfig{
+		Brokers:      []string{"fake:9092"},
+		SyncTopic:    DefaultKafkaSyncTopic,
+		DLQTopic:     DefaultKafkaDLQTopic,
+		GroupID:      "concurrent-replay-group",
+		MaxRetries:   2,
+		ReadTimeout:  1 * time.Second,
+		WriteTimeout: 2 * time.Second,
+	}, writer, dlqTopic, reader)
+	defer bus.Close()
+
+	state := NewIndexState()
+	applier := newFakeApplier()
+	rec := NewReconciler(bus, state, applier)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			tenant := "tenant-a"
+			if idx%2 == 1 {
+				tenant = "tenant-b"
+			}
+			env := makeEnv(tenant, fmt.Sprintf("race-doc-%02d", idx), fmt.Sprintf("content-%d", idx), "v1.0")
+			if _, _, err := rec.IngestUpsert(ctx, env); err != nil {
+				t.Errorf("concurrent ingest %d failed: %v", idx, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// Replay consume must immediately drain with 0 pending & 0 timeouts
+	if a, f, err := bus.Consume(ctx, func(ctx context.Context, ev model.SyncEvent) error { return nil }); err != nil || a != 0 || f != 0 {
+		t.Fatalf("post-race consume should be clean no-op, got a=%d f=%d err=%v", a, f, err)
+	}
+	bus.mu.Lock()
+	pLen, fLen, aLen := len(bus.pendingIDs), len(bus.inFlightIDs), len(bus.ackedIDs)
+	bus.mu.Unlock()
+	if pLen != 0 || fLen != 0 || aLen != 0 {
+		t.Fatalf("expected clean state after concurrent replay, got pending=%d inFlight=%d acked=%d", pLen, fLen, aLen)
+	}
+	if state.Count() != 20 {
+		t.Fatalf("expected 20 synced docs, got %d", state.Count())
+	}
+}
+
 // TestKafkaEventBusLiveIntegration runs against a live Kafka broker when KNOWAI_LIVE_INFRA=1.
 func TestKafkaEventBusLiveIntegration(t *testing.T) {
 	if os.Getenv("KNOWAI_LIVE_INFRA") != "1" {

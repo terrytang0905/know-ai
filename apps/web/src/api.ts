@@ -152,11 +152,24 @@ export const api = {
     });
   },
 
-  reconcile(tenantId: string, documents: DocumentEnvelope[]): Promise<Record<string, unknown>> {
+  reconcile(
+    tenantId: string,
+    documents: DocumentEnvelope[],
+    options?: {
+      kb_id?: string;
+      source_system?: string;
+      source_systems?: string[];
+      allow_orphan_delete?: boolean;
+    },
+  ): Promise<Record<string, unknown>> {
     return requestJSON<Record<string, unknown>>("/v1/sync/reconcile", {
       method: "POST",
       headers: { "X-Tenant-ID": tenantId },
-      body: JSON.stringify({ tenant_id: tenantId, documents }),
+      body: JSON.stringify({
+        tenant_id: tenantId,
+        documents,
+        ...(options || {}),
+      }),
     });
   },
 

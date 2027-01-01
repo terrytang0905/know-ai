@@ -153,6 +153,8 @@ async function main() {
         GATEWAY_ADDR: "127.0.0.1:0",
         ENGINE_BASE_URL: engineUrl,
         ENGINE_TIMEOUT_MS: "10000",
+        AUTH_MODE: "dev-header",
+        ENABLE_DEV_SAMPLES: "true",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

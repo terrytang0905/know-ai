@@ -77,9 +77,17 @@ class ServerAndEvalTests(unittest.TestCase):
         self.assertFalse(qresp["abstained"])
         self.assertIn("http-doc-1@v1.0", qresp["answer"])
 
-        # Cross-tenant delete rejected with 403
-        code, _ = self._http_json("POST", "/internal/delete", {"doc_id": "http-doc-1", "tenant_id": "other"})
-        self.assertEqual(code, 403)
+        # Cross-tenant delete is strictly scoped to 'other' namespace and cannot affect 't1'
+        code, other_del = self._http_json("POST", "/internal/delete", {"doc_id": "http-doc-1", "tenant_id": "other"})
+        self.assertEqual(code, 200)
+        self.assertEqual(other_del["status"], "not_found")
+        code, still_there = self._http_json(
+            "POST",
+            "/internal/query",
+            {"query": "What does ERR_HTTP_502 mean?", "tenant_id": "t1", "acl_scopes": ["eng"]},
+        )
+        self.assertEqual(code, 200)
+        self.assertFalse(still_there["abstained"])
 
         # Authorized delete succeeds
         code, del_resp = self._http_json("POST", "/internal/delete", {"doc_id": "http-doc-1", "tenant_id": "t1"})

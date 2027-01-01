@@ -201,6 +201,15 @@ def parse_uploaded_document(
     raise ValueError(f"Unsupported document format: {fmt}")
 
 
+def make_chunk_id(tenant_id: str, doc_id: str, idx: int) -> str:
+    """Build a globally unique, tenant-qualified chunk identifier."""
+    tid = (tenant_id or "").strip()
+    did = (doc_id or "").strip()
+    if tid:
+        return f"{tid}::{did}::{idx:03d}"
+    return f"{did}::{idx:03d}"
+
+
 def _is_table_row(line: str) -> bool:
     stripped = line.strip()
     return stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2
@@ -284,7 +293,7 @@ class MarkdownStructureParser:
         for idx, (section_path, chunk_type, text) in enumerate(raw_units):
             chunks.append(
                 CompiledChunk(
-                    chunk_id=f"{envelope.doc_id}::{idx:03d}",
+                    chunk_id=make_chunk_id(envelope.tenant_id, envelope.doc_id, idx),
                     doc_id=envelope.doc_id,
                     doc_family=envelope.doc_family,
                     tenant_id=envelope.tenant_id,

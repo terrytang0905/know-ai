@@ -38,6 +38,33 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def parse_iso_dt(value: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a UTC-aware datetime (or None if empty/invalid)."""
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def is_expired_at(expires_at: str | None, now: datetime) -> bool:
+    """Return True when expires_at is a valid timestamp at or before now."""
+    exp = parse_iso_dt(expires_at)
+    if exp is None:
+        return False
+    ref = now.astimezone(timezone.utc) if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    return exp <= ref
+
+
 @dataclass
 class KnowledgeBase:
     """Tenant-scoped Knowledge Base space metadata."""
@@ -95,8 +122,71 @@ class KnowledgeBase:
         }
 
 
+def _meta_str(meta: dict[str, Any] | None, key: str) -> str:
+    if not meta:
+        return ""
+    val = meta.get(key)
+    if isinstance(val, str):
+        return val.strip()
+    return ""
+
+
+def compute_envelope_hash(
+    *,
+    raw_content: str,
+    version: str = "",
+    acl_scopes: list[str] | None = None,
+    kb_id: str = DEFAULT_KB_ID,
+    doc_family: str = "",
+    doc_id: str = "",
+    source: str = "",
+    source_format: str = "",
+    effective_at: str = "",
+    expires_at: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> str:
+    """Compute canonical SHA-256 fingerprint across content & compilation/governance metadata (mirrors Go ComputeEnvelopeHash)."""
+    meta = metadata or {}
+    norm_kb = (kb_id or DEFAULT_KB_ID).strip() or DEFAULT_KB_ID
+    norm_family = (doc_family or doc_id or "").strip()
+    norm_source = (source or "").strip()
+    norm_fmt = (source_format or _meta_str(meta, "source_format")).strip().lower()
+    norm_eff = (effective_at or "").strip()
+    norm_exp = (expires_at or "").strip()
+    title = _meta_str(meta, "title")
+    policy_topic = _meta_str(meta, "policy_topic")
+    policy_value = _meta_str(meta, "policy_value")
+    sorted_scopes = sorted({str(s).strip() for s in (acl_scopes or []) if str(s).strip()})
+
+    h = hashlib.sha256()
+    h.update(raw_content.encode("utf-8"))
+    h.update(b"\x00v:")
+    h.update((version or "").strip().encode("utf-8"))
+    h.update(b"\x00acl:")
+    h.update(",".join(sorted_scopes).encode("utf-8"))
+    h.update(b"\x00kb:")
+    h.update(norm_kb.encode("utf-8"))
+    h.update(b"\x00fam:")
+    h.update(norm_family.encode("utf-8"))
+    h.update(b"\x00src:")
+    h.update(norm_source.encode("utf-8"))
+    h.update(b"\x00fmt:")
+    h.update(norm_fmt.encode("utf-8"))
+    h.update(b"\x00eff:")
+    h.update(norm_eff.encode("utf-8"))
+    h.update(b"\x00exp:")
+    h.update(norm_exp.encode("utf-8"))
+    h.update(b"\x00title:")
+    h.update(title.encode("utf-8"))
+    h.update(b"\x00ptopic:")
+    h.update(policy_topic.encode("utf-8"))
+    h.update(b"\x00pval:")
+    h.update(policy_value.encode("utf-8"))
+    return h.hexdigest()
+
+
 def compute_content_hash(raw_content: str, version: str = "", acl_scopes: list[str] | None = None) -> str:
-    """Compute a deterministic SHA-256 content hash for idempotency checks."""
+    """Compute a deterministic SHA-256 content hash for legacy callers."""
     h = hashlib.sha256()
     h.update(raw_content.encode("utf-8"))
     if version:
@@ -133,10 +223,26 @@ class DocumentEnvelope:
         self.tenant_id = self.tenant_id.strip()
         self.version = (self.version or "v1.0").strip()
         self.kb_id = normalize_kb_id(self.kb_id)
+        self.effective_at = (self.effective_at or "").strip()
+        if self.expires_at is not None:
+            trimmed_exp = str(self.expires_at).strip()
+            self.expires_at = trimmed_exp or None
         self.source_format = (self.source_format or str((self.metadata or {}).get("source_format") or "")).strip().lower()
         self.acl_scopes = sorted({s.strip() for s in (self.acl_scopes or []) if s and s.strip()})
         if not self.content_hash:
-            self.content_hash = compute_content_hash(self.raw_content, self.version, self.acl_scopes)
+            self.content_hash = compute_envelope_hash(
+                raw_content=self.raw_content,
+                version=self.version,
+                acl_scopes=self.acl_scopes,
+                kb_id=self.kb_id,
+                doc_family=self.doc_family,
+                doc_id=self.doc_id,
+                source=self.source,
+                source_format=self.source_format,
+                effective_at=self.effective_at,
+                expires_at=self.expires_at,
+                metadata=self.metadata,
+            )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DocumentEnvelope":

@@ -106,9 +106,9 @@ class SkillEngine:
                 spec.updated_at = spec.updated_at or spec.created_at
                 status_label = "created"
 
-            self._skills[key] = spec
             self.vector_store.upsert_skill(spec)
             self.graph_store.upsert_skill(spec.to_dict())
+            self._skills[key] = spec
             self._write_count += 1
             return {
                 "status": status_label,

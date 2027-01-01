@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	AuthModeDevHeader = "dev-header"
-	AuthModeJWT       = "jwt"
+	AuthModeDevHeader        = "dev-header"
+	AuthModeJWT              = "jwt"
+	MinJWTSecretLength       = 32
+	InsecureDefaultJWTSecret = "knowai-local-dev-jwt-secret-change-me"
 )
 
 // AuthConfig controls authentication, RBAC, and dev helper endpoints for the Go gateway.
@@ -28,14 +30,36 @@ type AuthConfig struct {
 	EnableDevSamples   bool
 }
 
-// DefaultDevAuthConfig returns the backward-compatible Phase 1 offline default configuration.
+// DefaultDevAuthConfig returns the safe offline dev-header configuration (dev helpers disabled by default).
 func DefaultDevAuthConfig() AuthConfig {
 	return AuthConfig{
 		Mode:               AuthModeDevHeader,
 		JWTIssuer:          "know-ai",
 		EnableDevAuthToken: false,
-		EnableDevSamples:   true,
+		EnableDevSamples:   false,
 	}
+}
+
+// ValidateAuthConfig enforces fail-closed authentication invariants.
+func ValidateAuthConfig(cfg AuthConfig) error {
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode != AuthModeDevHeader && mode != AuthModeJWT {
+		return fmt.Errorf("unsupported AUTH_MODE %q (expected %q or %q)", cfg.Mode, AuthModeDevHeader, AuthModeJWT)
+	}
+	if mode == AuthModeJWT {
+		if strings.TrimSpace(cfg.JWTSecret) == "" {
+			return errors.New("JWT_SECRET is required when AUTH_MODE=jwt")
+		}
+		if !cfg.EnableDevAuthToken {
+			if len(cfg.JWTSecret) < MinJWTSecretLength {
+				return fmt.Errorf("JWT_SECRET must be at least %d bytes when AUTH_MODE=jwt and ENABLE_DEV_AUTH_TOKEN=false", MinJWTSecretLength)
+			}
+			if strings.TrimSpace(cfg.JWTSecret) == InsecureDefaultJWTSecret {
+				return errors.New("JWT_SECRET must not use the default placeholder when ENABLE_DEV_AUTH_TOKEN=false")
+			}
+		}
+	}
+	return nil
 }
 
 // LoadAuthConfigFromEnv parses AUTH_MODE, JWT_SECRET, JWT_ISSUER, ENABLE_DEV_AUTH_TOKEN, and ENABLE_DEV_SAMPLES.
@@ -44,32 +68,26 @@ func LoadAuthConfigFromEnv() (AuthConfig, error) {
 	if mode == "" {
 		mode = AuthModeDevHeader
 	}
-	if mode != AuthModeDevHeader && mode != AuthModeJWT {
-		return AuthConfig{}, fmt.Errorf("unsupported AUTH_MODE %q (expected %q or %q)", mode, AuthModeDevHeader, AuthModeJWT)
-	}
-
 	secret := os.Getenv("JWT_SECRET")
 	issuer := strings.TrimSpace(os.Getenv("JWT_ISSUER"))
 	if issuer == "" {
 		issuer = "know-ai"
 	}
 
-	if mode == AuthModeJWT && strings.TrimSpace(secret) == "" {
-		return AuthConfig{}, errors.New("JWT_SECRET is required when AUTH_MODE=jwt")
-	}
-
 	devAuth := parseEnvBool("ENABLE_DEV_AUTH_TOKEN", false)
-	// Preserve Phase 1 offline compatibility in dev-header mode while defaulting off in jwt mode.
-	devSamplesDefault := mode == AuthModeDevHeader
-	devSamples := parseEnvBool("ENABLE_DEV_SAMPLES", devSamplesDefault)
+	devSamples := parseEnvBool("ENABLE_DEV_SAMPLES", false)
 
-	return AuthConfig{
+	cfg := AuthConfig{
 		Mode:               mode,
 		JWTSecret:          secret,
 		JWTIssuer:          issuer,
 		EnableDevAuthToken: devAuth,
 		EnableDevSamples:   devSamples,
-	}, nil
+	}
+	if err := ValidateAuthConfig(cfg); err != nil {
+		return AuthConfig{}, err
+	}
+	return cfg, nil
 }
 
 func parseEnvBool(key string, fallback bool) bool {

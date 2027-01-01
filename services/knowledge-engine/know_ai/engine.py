@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 import os
 import sys
@@ -51,6 +52,7 @@ from know_ai.models import (
     _utc_now_iso,
     normalize_kb_id,
 )
+from know_ai.retrieval.pipeline import is_acl_scopes_authorized
 from know_ai.retrieval import (
     BM25Retriever,
     CrossEncoderReranker,
@@ -243,15 +245,17 @@ class KnowledgeEngine:
             graph_store=self.graph_store,
             reranker=self.reranker,
             config=self.default_config,
+            reference_time_fn=self.governance.current_reference_time,
         )
         self.generator = GroundedAnswerBuilder(synthesizer=self.synthesizer)
         self.context_assembler = ContextAssembler(self)
 
         # Registries for idempotent upsert/delete, KBs, and reconciliation snapshots
+        # Strictly keyed by (tenant_id, doc_id) so distinct tenants never collide on identical doc_id.
         self._kbs: dict[tuple[str, str], KnowledgeBase] = {}
-        self._docs: dict[str, DocumentEnvelope] = {}
+        self._docs: dict[tuple[str, str], DocumentEnvelope] = {}
         self._chunks: dict[str, CompiledChunk] = {}
-        self._doc_chunk_ids: dict[str, list[str]] = {}
+        self._doc_chunk_ids: dict[tuple[str, str], list[str]] = {}
         self._write_count: int = 0
         self._noop_count: int = 0
         self._hydrated_docs: int = 0
@@ -434,11 +438,11 @@ class KnowledgeEngine:
 
             # 3. Hydrate persisted chunks & reconstruct DocumentEnvelopes from VectorStore
             all_chunks = self.vector_store.list_all_chunks()
-            chunks_by_doc: dict[str, list[CompiledChunk]] = {}
+            chunks_by_doc: dict[tuple[str, str], list[CompiledChunk]] = {}
             for ch in all_chunks:
-                if not ch.doc_id or not ch.chunk_id:
+                if not ch.doc_id or not ch.chunk_id or not ch.tenant_id:
                     continue
-                chunks_by_doc.setdefault(ch.doc_id, []).append(ch)
+                chunks_by_doc.setdefault((ch.tenant_id, ch.doc_id), []).append(ch)
 
             # Reset in-memory registries before replaying hydrated state cleanly
             self._docs.clear()
@@ -450,8 +454,8 @@ class KnowledgeEngine:
             self.governance._chunks_by_doc.clear()
 
             tenants_seen: set[str] = set()
-            for doc_id in sorted(chunks_by_doc.keys()):
-                doc_chunks = sorted(chunks_by_doc[doc_id], key=lambda c: c.chunk_id)
+            for doc_key in sorted(chunks_by_doc.keys()):
+                doc_chunks = sorted(chunks_by_doc[doc_key], key=lambda c: c.chunk_id)
                 first = doc_chunks[0]
                 meta = dict(first.metadata or {})
                 source = first.source or str(meta.get("source") or "persisted")
@@ -474,13 +478,13 @@ class KnowledgeEngine:
                 )
                 self._ensure_kb_registered(envelope.tenant_id, DEFAULT_KB_ID, persist=False)
                 self._ensure_kb_registered(envelope.tenant_id, envelope.kb_id, persist=False)
-                self._docs[doc_id] = envelope
-                self._doc_chunk_ids[doc_id] = [c.chunk_id for c in doc_chunks]
+                self._docs[doc_key] = envelope
+                self._doc_chunk_ids[doc_key] = [c.chunk_id for c in doc_chunks]
                 for ch in doc_chunks:
                     ch.kb_id = kb_id
                     self._chunks[ch.chunk_id] = ch
-                self.governance._docs[doc_id] = envelope
-                self.governance._chunks_by_doc[doc_id] = doc_chunks
+                self.governance._docs[doc_key] = envelope
+                self.governance._chunks_by_doc[doc_key] = doc_chunks
                 self.bm25.upsert_chunks(doc_chunks)
                 tenants_seen.add(envelope.tenant_id)
 
@@ -517,38 +521,43 @@ class KnowledgeEngine:
         with self._lock:
             self.ontology_builder.register_ontology_terms(tenant_id, terms)
 
-    def _snapshot_tenant_governance(self, tenant_id: str) -> dict[str, tuple[str | None, tuple[str, ...]]]:
-        snap: dict[str, tuple[str | None, tuple[str, ...]]] = {}
-        for doc_id, doc in self._docs.items():
-            if doc.tenant_id == tenant_id:
-                snap[doc_id] = (
-                    self.governance.get_document_status(doc_id),
-                    tuple(self.governance.get_conflicts(doc_id)),
-                )
-        return snap
-
-    def _sync_governance_updates(
+    def _collect_affected_siblings(
         self,
         tenant_id: str,
-        before: dict[str, tuple[str | None, tuple[str, ...]]],
+        status_by_doc: dict[str, str],
+        conflicts_by_doc: dict[str, list[str]],
+        *,
         exclude_doc_id: str | None = None,
-    ) -> None:
-        """Re-upsert any sibling documents whose lifecycle/conflict metadata changed during governance."""
-        for doc_id, doc in self._docs.items():
-            if doc.tenant_id != tenant_id or doc_id == exclude_doc_id:
+    ) -> list[tuple[str, list[CompiledChunk], list[CompiledChunk]]]:
+        """Prepare updated chunk copies for sibling docs whose lifecycle/conflict metadata changed."""
+        affected: list[tuple[str, list[CompiledChunk], list[CompiledChunk]]] = []
+        for (tid, sib_doc_id) in sorted(self._docs.keys()):
+            if tid != tenant_id or sib_doc_id == exclude_doc_id:
                 continue
-            cur = (
-                self.governance.get_document_status(doc_id),
-                tuple(self.governance.get_conflicts(doc_id)),
-            )
-            if before.get(doc_id) != cur:
-                cids = self._doc_chunk_ids.get(doc_id, [])
-                affected = [self._chunks[cid] for cid in cids if cid in self._chunks]
-                if affected:
-                    self.vector_store.upsert_chunks(affected)
+            cids = self._doc_chunk_ids.get((tid, sib_doc_id), [])
+            orig_chunks = [self._chunks[cid] for cid in cids if cid in self._chunks]
+            if not orig_chunks:
+                continue
+            cur_pair = (orig_chunks[0].lifecycle_status, tuple(orig_chunks[0].conflict_doc_ids))
+            nxt_status = status_by_doc.get(sib_doc_id, "active")
+            nxt_conflicts = list(conflicts_by_doc.get(sib_doc_id, []))
+            if cur_pair != (nxt_status, tuple(nxt_conflicts)):
+                copies = [
+                    replace(
+                        ch,
+                        acl_scopes=list(ch.acl_scopes),
+                        entities=list(ch.entities),
+                        lifecycle_status=nxt_status,
+                        conflict_doc_ids=list(nxt_conflicts),
+                        metadata=dict(ch.metadata),
+                    )
+                    for ch in orig_chunks
+                ]
+                affected.append((sib_doc_id, copies, orig_chunks))
+        return affected
 
     def compile_upsert(self, envelope: DocumentEnvelope) -> dict[str, Any]:
-        """Idempotently compile, govern, and index a document envelope."""
+        """Idempotently compile, govern, and persist a document envelope (commit memory only after all stores succeed)."""
         if not envelope.doc_id:
             raise ValueError("doc_id is required")
         if not envelope.tenant_id:
@@ -556,10 +565,8 @@ class KnowledgeEngine:
 
         with self._lock:
             self._ensure_kb_registered(envelope.tenant_id, DEFAULT_KB_ID, persist=False)
-            if envelope.kb_id != DEFAULT_KB_ID and (envelope.tenant_id, envelope.kb_id) not in self._kbs:
-                self._ensure_kb_registered(envelope.tenant_id, envelope.kb_id, persist=True)
-
-            existing = self._docs.get(envelope.doc_id)
+            doc_key = (envelope.tenant_id, envelope.doc_id)
+            existing = self._docs.get(doc_key)
             if (
                 existing is not None
                 and existing.content_hash == envelope.content_hash
@@ -570,6 +577,8 @@ class KnowledgeEngine:
                 and existing.doc_family == envelope.doc_family
                 and existing.effective_at == envelope.effective_at
                 and existing.expires_at == envelope.expires_at
+                and existing.source == envelope.source
+                and existing.metadata == envelope.metadata
             ):
                 self._noop_count += 1
                 return {
@@ -577,32 +586,127 @@ class KnowledgeEngine:
                     "doc_id": envelope.doc_id,
                     "kb_id": envelope.kb_id,
                     "content_hash": envelope.content_hash,
-                    "chunk_count": len(self._doc_chunk_ids.get(envelope.doc_id, [])),
-                    "lifecycle_status": self.governance.get_document_status(envelope.doc_id) or "active",
+                    "chunk_count": len(self._doc_chunk_ids.get(doc_key, [])),
+                    "lifecycle_status": self.governance.get_document_status(
+                        envelope.doc_id, tenant_id=envelope.tenant_id
+                    )
+                    or "active",
                 }
 
-            before_gov = self._snapshot_tenant_governance(envelope.tenant_id)
+            # Prepare custom KB metadata if needed (persisted & committed only with this write)
+            new_kb: KnowledgeBase | None = None
+            if envelope.kb_id != DEFAULT_KB_ID and (envelope.tenant_id, envelope.kb_id) not in self._kbs:
+                new_kb = KnowledgeBase(
+                    kb_id=envelope.kb_id,
+                    tenant_id=envelope.tenant_id,
+                    name=envelope.kb_id,
+                    description=f"Knowledge base space {envelope.kb_id}.",
+                    default_acl_scopes=["public"],
+                )
 
-            # Parse/validate before mutating indexes so malformed uploads never delete prior state
+            # 1. Pure parse/validate before touching any external store or in-memory index
             chunks = self.parser.compile_document(envelope)
 
-            # Remove previous version of same doc_id if replacing in-place
-            if existing is not None:
-                self._remove_doc_indexes(existing.tenant_id, existing.doc_id)
+            # 2. Pure governance calculation on staged candidate state
+            _, _, prev_gov_edges = self.governance.compute_tenant_governance(envelope.tenant_id)
+            candidate_docs = dict(self._docs)
+            candidate_docs[doc_key] = envelope
+            status_by_doc, conflicts_by_doc, new_gov_edges = self.governance.compute_tenant_governance(
+                envelope.tenant_id,
+                candidate_docs=candidate_docs,
+            )
 
-            entities = self.ontology_builder.index_document(envelope, chunks)
-            self._docs[envelope.doc_id] = envelope
-            self._doc_chunk_ids[envelope.doc_id] = [c.chunk_id for c in chunks]
+            new_status = status_by_doc.get(envelope.doc_id, "active")
+            new_conflicts = list(conflicts_by_doc.get(envelope.doc_id, []))
+            for ch in chunks:
+                ch.lifecycle_status = new_status
+                ch.conflict_doc_ids = list(new_conflicts)
+
+            affected_siblings = self._collect_affected_siblings(
+                envelope.tenant_id,
+                status_by_doc,
+                conflicts_by_doc,
+                exclude_doc_id=envelope.doc_id,
+            )
+
+            prev_chunks = [
+                self._chunks[cid] for cid in self._doc_chunk_ids.get(doc_key, []) if cid in self._chunks
+            ]
+
+            # 3. Persist to ALL external stores FIRST; never commit memory/dedup until every store succeeds
+            graph_written = False
+            gov_edges_written = False
+            vector_written = False
+            siblings_written: list[list[CompiledChunk]] = []
+            try:
+                if new_kb is not None:
+                    self.graph_store.upsert_kb(new_kb)
+                entities = self.ontology_builder.index_document(envelope, chunks)
+                graph_written = True
+                self.governance.apply_governance_edges(envelope.tenant_id, new_gov_edges)
+                gov_edges_written = True
+                if chunks:
+                    self.vector_store.upsert_chunks(chunks)
+                elif existing is not None:
+                    self.vector_store.delete_document(existing.doc_id, tenant_id=existing.tenant_id)
+                vector_written = True
+                for _, sib_copies, orig_chunks in affected_siblings:
+                    self.vector_store.upsert_chunks(sib_copies)
+                    siblings_written.append(orig_chunks)
+            except Exception:
+                # Best-effort external rollback while keeping in-memory registries & dedup untouched
+                for orig_chunks in reversed(siblings_written):
+                    try:
+                        self.vector_store.upsert_chunks(orig_chunks)
+                    except Exception:
+                        pass
+                if vector_written:
+                    try:
+                        if existing is not None and prev_chunks:
+                            self.vector_store.upsert_chunks(prev_chunks)
+                        else:
+                            self.vector_store.delete_document(envelope.doc_id, tenant_id=envelope.tenant_id)
+                    except Exception:
+                        pass
+                if graph_written:
+                    try:
+                        if existing is not None:
+                            self.ontology_builder.index_document(existing, prev_chunks)
+                        else:
+                            self.graph_store.delete_document(envelope.tenant_id, envelope.doc_id)
+                    except Exception:
+                        pass
+                if gov_edges_written:
+                    try:
+                        self.governance.apply_governance_edges(envelope.tenant_id, prev_gov_edges)
+                    except Exception:
+                        pass
+                raise
+
+            # 4. Commit in-memory registries, governance, and BM25 only after all external writes succeed
+            if new_kb is not None:
+                self._kbs[(new_kb.tenant_id, new_kb.kb_id)] = new_kb
+            if existing is not None:
+                self.bm25.delete_document(existing.doc_id, tenant_id=existing.tenant_id)
+                for old_cid in self._doc_chunk_ids.pop(doc_key, []):
+                    self._chunks.pop(old_cid, None)
+
+            self._docs[doc_key] = envelope
+            self._doc_chunk_ids[doc_key] = [c.chunk_id for c in chunks]
             for ch in chunks:
                 self._chunks[ch.chunk_id] = ch
+            self.governance._docs[doc_key] = envelope
+            self.governance._chunks_by_doc[doc_key] = chunks
 
-            # Recompute version lifecycle & conflicts across tenant
-            self.governance.register_document(envelope, chunks)
+            for sib_doc_id, sib_copies, _ in affected_siblings:
+                sib_key = (envelope.tenant_id, sib_doc_id)
+                self.governance._chunks_by_doc[sib_key] = sib_copies
+                for sib_ch in sib_copies:
+                    self._chunks[sib_ch.chunk_id] = sib_ch
+                self.bm25.delete_document(sib_doc_id, tenant_id=envelope.tenant_id)
+                self.bm25.upsert_chunks(sib_copies)
 
-            # Index in BM25 & Vector stores (plus propagate any lifecycle/conflict changes to sibling docs)
             self.bm25.upsert_chunks(chunks)
-            self.vector_store.upsert_chunks(chunks)
-            self._sync_governance_updates(envelope.tenant_id, before_gov, exclude_doc_id=envelope.doc_id)
             self._write_count += 1
 
             return {
@@ -612,17 +716,33 @@ class KnowledgeEngine:
                 "content_hash": envelope.content_hash,
                 "chunk_count": len(chunks),
                 "entities": entities,
-                "lifecycle_status": self.governance.get_document_status(envelope.doc_id) or "active",
-                "conflict_doc_ids": self.governance.get_conflicts(envelope.doc_id),
+                "lifecycle_status": self.governance.get_document_status(
+                    envelope.doc_id, tenant_id=envelope.tenant_id
+                )
+                or "active",
+                "conflict_doc_ids": self.governance.get_conflicts(
+                    envelope.doc_id, tenant_id=envelope.tenant_id
+                ),
             }
 
     def delete_document(self, doc_id: str, tenant_id: str | None = None) -> dict[str, Any]:
-        """Idempotently delete a document from all indexes and persistent stores."""
+        """Idempotently delete a tenant-scoped document from all indexes and persistent stores."""
         if not doc_id:
             raise ValueError("doc_id is required")
         with self._lock:
-            existing = self._docs.get(doc_id)
-            if existing is None:
+            doc_key: tuple[str, str] | None = None
+            if tenant_id:
+                candidate = (tenant_id, doc_id)
+                if candidate in self._docs:
+                    doc_key = candidate
+            else:
+                matches = [k for k in self._docs if k[1] == doc_id]
+                if len(matches) == 1:
+                    doc_key = matches[0]
+                elif len(matches) > 1:
+                    raise ValueError(f"tenant_id is required when doc_id {doc_id!r} exists across multiple tenants")
+
+            if doc_key is None:
                 if tenant_id:
                     had_persisted = False
                     count_fn = getattr(self.vector_store, "count_chunks", None)
@@ -638,24 +758,84 @@ class KnowledgeEngine:
                         return {"status": "deleted", "doc_id": doc_id, "persisted_only": True}
                 self._noop_count += 1
                 return {"status": "not_found", "doc_id": doc_id}
-            if tenant_id and existing.tenant_id != tenant_id:
-                raise PermissionError(f"Tenant mismatch for delete of {doc_id}")
 
+            existing = self._docs[doc_key]
             doc_tenant = existing.tenant_id
-            before_gov = self._snapshot_tenant_governance(doc_tenant)
 
-            self._remove_doc_indexes(doc_tenant, doc_id)
-            del self._docs[doc_id]
-            self.governance.remove_document(doc_id)
-            self._sync_governance_updates(doc_tenant, before_gov)
+            # Stage governance state without the deleted doc before mutating external stores
+            _, _, prev_gov_edges = self.governance.compute_tenant_governance(doc_tenant)
+            candidate_docs = {k: v for k, v in self._docs.items() if k != doc_key}
+            status_by_doc, conflicts_by_doc, new_gov_edges = self.governance.compute_tenant_governance(
+                doc_tenant,
+                candidate_docs=candidate_docs,
+            )
+            affected_siblings = self._collect_affected_siblings(
+                doc_tenant,
+                status_by_doc,
+                conflicts_by_doc,
+                exclude_doc_id=doc_id,
+            )
+            prev_chunks = [self._chunks[cid] for cid in self._doc_chunk_ids.get(doc_key, []) if cid in self._chunks]
+
+            vector_deleted = False
+            graph_deleted = False
+            gov_edges_written = False
+            siblings_written: list[list[CompiledChunk]] = []
+            try:
+                self.vector_store.delete_document(doc_id, tenant_id=doc_tenant)
+                vector_deleted = True
+                self.graph_store.delete_document(doc_tenant, doc_id)
+                graph_deleted = True
+                self.governance.apply_governance_edges(doc_tenant, new_gov_edges)
+                gov_edges_written = True
+                for _, sib_copies, orig_chunks in affected_siblings:
+                    self.vector_store.upsert_chunks(sib_copies)
+                    siblings_written.append(orig_chunks)
+            except Exception:
+                for orig_chunks in reversed(siblings_written):
+                    try:
+                        self.vector_store.upsert_chunks(orig_chunks)
+                    except Exception:
+                        pass
+                if vector_deleted and prev_chunks:
+                    try:
+                        self.vector_store.upsert_chunks(prev_chunks)
+                    except Exception:
+                        pass
+                if graph_deleted:
+                    try:
+                        self.ontology_builder.index_document(existing, prev_chunks)
+                    except Exception:
+                        pass
+                if gov_edges_written:
+                    try:
+                        self.governance.apply_governance_edges(doc_tenant, prev_gov_edges)
+                    except Exception:
+                        pass
+                raise
+
+            # Commit in-memory deletion only after external stores succeed
+            self.bm25.delete_document(doc_id, tenant_id=doc_tenant)
+            for cid in self._doc_chunk_ids.pop(doc_key, []):
+                self._chunks.pop(cid, None)
+            del self._docs[doc_key]
+            self.governance._docs.pop(doc_key, None)
+            self.governance._chunks_by_doc.pop(doc_key, None)
+            for sib_doc_id, sib_copies, _ in affected_siblings:
+                sib_key = (doc_tenant, sib_doc_id)
+                self.governance._chunks_by_doc[sib_key] = sib_copies
+                for sib_ch in sib_copies:
+                    self._chunks[sib_ch.chunk_id] = sib_ch
+                self.bm25.delete_document(sib_doc_id, tenant_id=doc_tenant)
+                self.bm25.upsert_chunks(sib_copies)
             self._write_count += 1
             return {"status": "deleted", "doc_id": doc_id}
 
     def _remove_doc_indexes(self, tenant_id: str, doc_id: str) -> None:
-        self.bm25.delete_document(doc_id)
+        self.bm25.delete_document(doc_id, tenant_id=tenant_id)
         self.vector_store.delete_document(doc_id, tenant_id=tenant_id)
         self.graph_store.delete_document(tenant_id, doc_id)
-        for cid in self._doc_chunk_ids.pop(doc_id, []):
+        for cid in self._doc_chunk_ids.pop((tenant_id, doc_id), []):
             self._chunks.pop(cid, None)
 
     def query(self, req: QueryRequest, config: PipelineConfig | None = None) -> QueryResponse:
@@ -664,40 +844,53 @@ class KnowledgeEngine:
         if not req.tenant_id:
             raise ValueError("tenant_id is required")
 
+        # Hold self._lock ONLY for the microsecond in-memory snapshot; keep all blocking
+        # external IO (Milvus RPC, Neo4j Cypher, Cross-Encoder, LLM HTTP) completely lock-free.
         with self._lock:
             cfg = config or (
                 PipelineConfig.from_dict(req.pipeline_config, base=self.default_config)
                 if req.pipeline_config
                 else self.default_config
             )
-            retrieved, latency = self.pipeline.retrieve(req, self._chunks, config=cfg)
+            chunks_snapshot = dict(self._chunks)
+            bm25_snapshot = self.bm25.snapshot_for_query()
+            pipeline_ref = self.pipeline
+            graph_store_ref = self.graph_store
+            generator_ref = self.generator
 
-            t0 = time.perf_counter()
-            q_entities = self.graph_store.resolve_entities(req.tenant_id, req.query)
-            gen = self.generator.build_with_metadata(
-                req,
-                retrieved,
-                cfg,
-                term_idf_fn=self.bm25.term_idf,
-                query_entities=q_entities,
-            )
-            latency.generation_ms = (time.perf_counter() - t0) * 1000.0
-            latency.total_ms = latency.total_ms + latency.generation_ms
+        retrieved, latency = pipeline_ref.retrieve(
+            req,
+            chunks_snapshot,
+            config=cfg,
+            bm25_override=bm25_snapshot,
+        )
 
-            return QueryResponse(
-                query=req.query,
-                answer=gen.answer,
-                abstained=gen.abstained,
-                abstention_reason=gen.abstention_reason,
-                confidence=gen.confidence,
-                citations=gen.citations,
-                conflict_warnings=gen.conflict_warnings,
-                retrieved_chunks=[rc.to_dict() for rc in retrieved],
-                latency_ms=latency,
-                generation_mode=gen.generation_mode,
-                generator_model=gen.generator_model,
-                fallback_reason=gen.fallback_reason,
-            )
+        t0 = time.perf_counter()
+        q_entities = graph_store_ref.resolve_entities(req.tenant_id, req.query)
+        gen = generator_ref.build_with_metadata(
+            req,
+            retrieved,
+            cfg,
+            term_idf_fn=bm25_snapshot.term_idf,
+            query_entities=q_entities,
+        )
+        latency.generation_ms = (time.perf_counter() - t0) * 1000.0
+        latency.total_ms = latency.total_ms + latency.generation_ms
+
+        return QueryResponse(
+            query=req.query,
+            answer=gen.answer,
+            abstained=gen.abstained,
+            abstention_reason=gen.abstention_reason,
+            confidence=gen.confidence,
+            citations=gen.citations,
+            conflict_warnings=gen.conflict_warnings,
+            retrieved_chunks=[rc.to_dict() for rc in retrieved],
+            latency_ms=latency,
+            generation_mode=gen.generation_mode,
+            generator_model=gen.generator_model,
+            fallback_reason=gen.fallback_reason,
+        )
 
     def list_documents(
         self,
@@ -705,20 +898,39 @@ class KnowledgeEngine:
         *,
         kb_id: str | None = None,
         status: str | None = None,
+        acl_scopes: list[str] | None = None,
+        enforce_acl: bool = False,
     ) -> list[dict[str, Any]]:
         norm_kb = normalize_kb_id(kb_id) if kb_id is not None and kb_id.strip() != "" else None
         norm_status = status.strip().lower() if status and status.strip() else None
         with self._lock:
+            authorized_ids_by_tenant: dict[str, set[str]] | None = None
+            if enforce_acl:
+                authorized_ids_by_tenant = {}
+                for doc in self._docs.values():
+                    if tenant_id and doc.tenant_id != tenant_id:
+                        continue
+                    if is_acl_scopes_authorized(doc.acl_scopes, acl_scopes):
+                        authorized_ids_by_tenant.setdefault(doc.tenant_id, set()).add(doc.doc_id)
+
             items = []
             for doc in self._docs.values():
                 if tenant_id and doc.tenant_id != tenant_id:
                     continue
+                if enforce_acl:
+                    allowed_for_tenant = (authorized_ids_by_tenant or {}).get(doc.tenant_id, set())
+                    if doc.doc_id not in allowed_for_tenant:
+                        continue
                 doc_kb = doc.kb_id or DEFAULT_KB_ID
                 if norm_kb is not None and doc_kb != norm_kb:
                     continue
-                lifecycle = self.governance.get_document_status(doc.doc_id) or "active"
+                lifecycle = self.governance.get_document_status(doc.doc_id, tenant_id=doc.tenant_id) or "active"
                 if norm_status and norm_status != "all" and lifecycle != norm_status:
                     continue
+                conflicts = self.governance.get_conflicts(doc.doc_id, tenant_id=doc.tenant_id)
+                if enforce_acl:
+                    allowed_for_tenant = (authorized_ids_by_tenant or {}).get(doc.tenant_id, set())
+                    conflicts = [cid for cid in conflicts if cid in allowed_for_tenant]
                 items.append(
                     {
                         "doc_id": doc.doc_id,
@@ -731,26 +943,33 @@ class KnowledgeEngine:
                         "expires_at": doc.expires_at,
                         "version": doc.version,
                         "content_hash": doc.content_hash,
-                        "chunk_count": len(self._doc_chunk_ids.get(doc.doc_id, [])),
+                        "chunk_count": len(self._doc_chunk_ids.get((doc.tenant_id, doc.doc_id), [])),
                         "acl_scopes": list(doc.acl_scopes),
                         "lifecycle_status": lifecycle,
-                        "conflict_doc_ids": self.governance.get_conflicts(doc.doc_id),
+                        "conflict_doc_ids": conflicts,
                     }
                 )
-            items.sort(key=lambda d: d["doc_id"])
+            items.sort(key=lambda d: (d["doc_id"], d["tenant_id"]))
             return items
 
     def backend_status(self) -> dict[str, Any]:
         with self._lock:
-            return {
-                "embedder": self.embedder.backend_info(),
-                "vector_store": self.vector_store.backend_info(),
-                "memory_store": self.memory_engine.vector_store.backend_info(),
-                "skill_store": self.skill_engine.vector_store.backend_info(),
-                "graph_store": self.graph_store.backend_info(),
-                "reranker": self.reranker.backend_info(),
-                "generator": self.synthesizer.backend_info(),
-            }
+            embedder = self.embedder
+            vector_store = self.vector_store
+            memory_store = self.memory_engine.vector_store
+            skill_store = self.skill_engine.vector_store
+            graph_store = self.graph_store
+            reranker = self.reranker
+            synthesizer = self.synthesizer
+        return {
+            "embedder": embedder.backend_info(),
+            "vector_store": vector_store.backend_info(),
+            "memory_store": memory_store.backend_info(),
+            "skill_store": skill_store.backend_info(),
+            "graph_store": graph_store.backend_info(),
+            "reranker": reranker.backend_info(),
+            "generator": synthesizer.backend_info(),
+        }
 
     def stats(self, tenant_id: str | None = None) -> dict[str, Any]:
         with self._lock:
@@ -760,58 +979,169 @@ class KnowledgeEngine:
             else:
                 docs = list(self._docs.values())
                 chunks = list(self._chunks.values())
-            return {
-                "documents": len(docs),
-                "chunks": len(chunks),
-                "write_count": self._write_count,
-                "noop_count": self._noop_count,
-                "hydrated_docs": self._hydrated_docs,
-                "hydrated_chunks": self._hydrated_chunks,
-                "hydrated_ontology_terms": self._hydrated_ontology_terms,
-                "hydrated_kbs": self._hydrated_kbs,
-                "hydrated_memories": self._hydrated_memories,
-                "hydrated_skills": self._hydrated_skills,
-                "lifecycle_counts": self.governance.summarize_statuses(chunks),
-                "graph": self.graph_store.stats(tenant_id=tenant_id),
-                "backends": self.backend_status(),
-            }
+            lifecycle_counts = self.governance.summarize_statuses(chunks)
+            write_count = self._write_count
+            noop_count = self._noop_count
+            hyd = self.hydration_status()
+            graph_store = self.graph_store
+        return {
+            "documents": len(docs),
+            "chunks": len(chunks),
+            "write_count": write_count,
+            "noop_count": noop_count,
+            "hydrated_docs": hyd["hydrated_docs"],
+            "hydrated_chunks": hyd["hydrated_chunks"],
+            "hydrated_ontology_terms": hyd["hydrated_ontology_terms"],
+            "hydrated_kbs": hyd["hydrated_kbs"],
+            "hydrated_memories": hyd["hydrated_memories"],
+            "hydrated_skills": hyd["hydrated_skills"],
+            "lifecycle_counts": lifecycle_counts,
+            "graph": graph_store.stats(tenant_id=tenant_id),
+            "backends": self.backend_status(),
+        }
 
-    def overview(self, tenant_id: str | None = None) -> dict[str, Any]:
+    @staticmethod
+    def _ensure_preview_edge_endpoints(
+        graph_preview: dict[str, Any],
+        tenant_id: str | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Guarantee every edge endpoint appears in returned nodes (prioritized first)."""
+        raw_nodes = list(graph_preview.get("nodes") or [])
+        raw_edges = list(graph_preview.get("edges") or [])
+
+        endpoint_keys: set[tuple[str, str]] = set()
+        endpoint_order: list[tuple[str, str]] = []
+        for edge in raw_edges:
+            e_tenant = str(edge.get("tenant_id") or tenant_id or "")
+            for field in ("source_id", "target_id"):
+                eid = str(edge.get(field) or "").strip()
+                if not eid:
+                    continue
+                key = (e_tenant, eid)
+                if key not in endpoint_keys:
+                    endpoint_keys.add(key)
+                    endpoint_order.append(key)
+
+        node_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        node_by_id: dict[str, dict[str, Any]] = {}
+        for node in raw_nodes:
+            n_tenant = str(node.get("tenant_id") or tenant_id or "")
+            eid = str(node.get("entity_id") or "").strip()
+            if not eid:
+                continue
+            node_by_key[(n_tenant, eid)] = node
+            node_by_id.setdefault(eid, node)
+
+        prioritized: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for e_tenant, eid in endpoint_order:
+            existing = node_by_key.get((e_tenant, eid)) or node_by_id.get(eid)
+            if existing is not None:
+                key = (str(existing.get("tenant_id") or e_tenant), eid)
+                if key not in seen:
+                    seen.add(key)
+                    prioritized.append(existing)
+            else:
+                key = (e_tenant, eid)
+                if key not in seen:
+                    seen.add(key)
+                    inferred_type = (
+                        "Document"
+                        if eid.startswith(("pol-", "runbook-", "doc-", "arch-"))
+                        else "Entity"
+                    )
+                    prioritized.append(
+                        {
+                            "entity_id": eid,
+                            "name": eid,
+                            "entity_type": inferred_type,
+                            "tenant_id": e_tenant,
+                            "aliases": [],
+                        }
+                    )
+
+        for node in raw_nodes:
+            n_tenant = str(node.get("tenant_id") or tenant_id or "")
+            eid = str(node.get("entity_id") or "").strip()
+            key = (n_tenant, eid)
+            if eid and key not in seen:
+                seen.add(key)
+                prioritized.append(node)
+
+        return prioritized, raw_edges
+
+    def overview(
+        self,
+        tenant_id: str | None = None,
+        *,
+        acl_scopes: list[str] | None = None,
+        enforce_acl: bool = False,
+    ) -> dict[str, Any]:
         """Read-only corpus, lifecycle, backend, and graph preview snapshot for Phase 2B Web Console."""
         with self._lock:
-            docs = self.list_documents(tenant_id=tenant_id)
-            chunks = [
-                c
-                for c in self._chunks.values()
-                if tenant_id is None or c.tenant_id == tenant_id
-            ]
-            graph_preview = self.graph_store.preview_graph(tenant_id=tenant_id)
+            docs = self.list_documents(
+                tenant_id=tenant_id,
+                acl_scopes=acl_scopes,
+                enforce_acl=enforce_acl,
+            )
+            allowed_doc_ids: set[str] | None = None
+            if enforce_acl:
+                allowed_doc_keys = {(d["tenant_id"], d["doc_id"]) for d in docs}
+                allowed_doc_ids = {d["doc_id"] for d in docs}
+                chunks = [
+                    c
+                    for c in self._chunks.values()
+                    if (c.tenant_id, c.doc_id) in allowed_doc_keys
+                ]
+            else:
+                chunks = [
+                    c
+                    for c in self._chunks.values()
+                    if tenant_id is None or c.tenant_id == tenant_id
+                ]
+            lifecycle_counts = self.governance.summarize_statuses(chunks)
             hydration = self.hydration_status()
-            return {
-                "service": "knowledge-engine",
-                "tenant_id": tenant_id,
-                "backends": self.backend_status(),
+            write_count = self._write_count
+            noop_count = self._noop_count
+            graph_store = self.graph_store
+
+        graph_preview = graph_store.preview_graph(
+            tenant_id=tenant_id,
+            allowed_doc_ids=allowed_doc_ids,
+        )
+        preview_nodes, preview_edges = self._ensure_preview_edge_endpoints(
+            graph_preview,
+            tenant_id=tenant_id,
+        )
+        graph_stats = graph_store.stats(
+            tenant_id=tenant_id,
+            allowed_doc_ids=allowed_doc_ids,
+        )
+        return {
+            "service": "knowledge-engine",
+            "tenant_id": tenant_id,
+            "backends": self.backend_status(),
+            "hydrated_docs": hydration["hydrated_docs"],
+            "hydrated_chunks": hydration["hydrated_chunks"],
+            "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
+            "hydrated_kbs": hydration["hydrated_kbs"],
+            "hydrated_memories": hydration["hydrated_memories"],
+            "hydrated_skills": hydration["hydrated_skills"],
+            "hydration": hydration,
+            "corpus": {
+                "documents": len(docs),
+                "chunks": len(chunks),
+                "write_count": write_count,
+                "noop_count": noop_count,
                 "hydrated_docs": hydration["hydrated_docs"],
                 "hydrated_chunks": hydration["hydrated_chunks"],
                 "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
-                "hydrated_kbs": hydration["hydrated_kbs"],
-                "hydrated_memories": hydration["hydrated_memories"],
-                "hydrated_skills": hydration["hydrated_skills"],
-                "hydration": hydration,
-                "corpus": {
-                    "documents": len(docs),
-                    "chunks": len(chunks),
-                    "write_count": self._write_count,
-                    "noop_count": self._noop_count,
-                    "hydrated_docs": hydration["hydrated_docs"],
-                    "hydrated_chunks": hydration["hydrated_chunks"],
-                    "hydrated_ontology_terms": hydration["hydrated_ontology_terms"],
-                    "document_list": docs,
-                },
-                "lifecycle_counts": self.governance.summarize_statuses(chunks),
-                "graph": {
-                    "stats": self.graph_store.stats(tenant_id=tenant_id),
-                    "nodes": graph_preview.get("nodes", []),
-                    "edges": graph_preview.get("edges", []),
-                },
-            }
+                "document_list": docs,
+            },
+            "lifecycle_counts": lifecycle_counts,
+            "graph": {
+                "stats": graph_stats,
+                "nodes": preview_nodes,
+                "edges": preview_edges,
+            },
+        }

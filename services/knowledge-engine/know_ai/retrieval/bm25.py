@@ -36,8 +36,12 @@ class BM25Retriever:
             for term in tf:
                 self._df[term] += 1
 
-    def delete_document(self, doc_id: str) -> None:
-        to_remove = [cid for cid, ch in self._chunks.items() if ch.doc_id == doc_id]
+    def delete_document(self, doc_id: str, tenant_id: str | None = None) -> None:
+        to_remove = [
+            cid
+            for cid, ch in self._chunks.items()
+            if ch.doc_id == doc_id and (tenant_id is None or ch.tenant_id == tenant_id)
+        ]
         for cid in to_remove:
             self._remove_chunk(cid)
 
@@ -59,6 +63,16 @@ class BM25Retriever:
         section = tokenize(ch.section_path)
         meta_terms = tokenize(f"{ch.doc_id} {ch.doc_family} {' '.join(ch.entities)}")
         return body + section * 2 + meta_terms
+
+    def snapshot_for_query(self) -> "BM25Retriever":
+        """Create a fast shallow read-only snapshot so queries can execute lock-free outside engine._lock."""
+        snap = BM25Retriever(k1=self.k1, b=self.b)
+        snap._chunks = dict(self._chunks)
+        snap._doc_tf = dict(self._doc_tf)
+        snap._doc_len = dict(self._doc_len)
+        snap._df = Counter(self._df)
+        snap._total_len = self._total_len
+        return snap
 
     def term_idf(self, term: str) -> float:
         n = max(1, len(self._chunks))

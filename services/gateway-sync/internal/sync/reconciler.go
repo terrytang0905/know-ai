@@ -17,47 +17,74 @@ type EngineApplier interface {
 	DeleteDocument(ctx context.Context, tenantID, docID string) error
 }
 
-// IndexState tracks the last successfully synced content hash and version per (tenant_id, doc_id).
+// IndexEntry stores last synced document fingerprint and ownership metadata per (tenant_id, doc_id).
+type IndexEntry struct {
+	ContentHash  string
+	Version      string
+	KBID         string
+	SourceSystem string
+}
+
+// IndexState tracks the last successfully synced content hash, version, KB, and source per (tenant_id, doc_id).
 type IndexState struct {
-	mu       sync.RWMutex
-	docs     map[string]map[string]string // tenant_id -> doc_id -> content_hash
-	versions map[string]map[string]string // tenant_id -> doc_id -> version
+	mu      sync.RWMutex
+	entries map[string]map[string]IndexEntry // tenant_id -> doc_id -> IndexEntry
 }
 
 // NewIndexState creates an empty synced index state tracker.
 func NewIndexState() *IndexState {
 	return &IndexState{
-		docs:     make(map[string]map[string]string),
-		versions: make(map[string]map[string]string),
+		entries: make(map[string]map[string]IndexEntry),
 	}
+}
+
+func normalizeKB(kbID string) string {
+	kbID = strings.TrimSpace(kbID)
+	if kbID == "" {
+		return "default"
+	}
+	return kbID
 }
 
 func (s *IndexState) Put(tenantID, docID, contentHash string) {
-	s.PutWithVersion(tenantID, docID, contentHash, "")
+	s.PutEntry(tenantID, docID, IndexEntry{
+		ContentHash: contentHash,
+		KBID:        "default",
+	})
 }
 
 func (s *IndexState) PutWithVersion(tenantID, docID, contentHash, version string) {
+	s.PutEntry(tenantID, docID, IndexEntry{
+		ContentHash: contentHash,
+		Version:     version,
+		KBID:        "default",
+	})
+}
+
+func (s *IndexState) PutEntry(tenantID, docID string, entry IndexEntry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.docs[tenantID] == nil {
-		s.docs[tenantID] = make(map[string]string)
+	if s.entries[tenantID] == nil {
+		s.entries[tenantID] = make(map[string]IndexEntry)
 	}
-	s.docs[tenantID][docID] = contentHash
-	if version != "" {
-		if s.versions[tenantID] == nil {
-			s.versions[tenantID] = make(map[string]string)
-		}
-		s.versions[tenantID][docID] = version
+	prev, existed := s.entries[tenantID][docID]
+	entry.ContentHash = strings.TrimSpace(entry.ContentHash)
+	entry.Version = strings.TrimSpace(entry.Version)
+	if entry.Version == "" && existed {
+		entry.Version = prev.Version
 	}
+	entry.KBID = normalizeKB(entry.KBID)
+	entry.SourceSystem = strings.TrimSpace(entry.SourceSystem)
+	if entry.SourceSystem == "" && existed {
+		entry.SourceSystem = prev.SourceSystem
+	}
+	s.entries[tenantID][docID] = entry
 }
 
 func (s *IndexState) Delete(tenantID, docID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m, ok := s.docs[tenantID]; ok {
-		delete(m, docID)
-	}
-	if m, ok := s.versions[tenantID]; ok {
+	if m, ok := s.entries[tenantID]; ok {
 		delete(m, docID)
 	}
 }
@@ -65,24 +92,42 @@ func (s *IndexState) Delete(tenantID, docID string) {
 func (s *IndexState) Get(tenantID, docID string) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	m, ok := s.docs[tenantID]
+	m, ok := s.entries[tenantID]
 	if !ok {
 		return "", false
 	}
-	h, exists := m[docID]
-	return h, exists
+	entry, exists := m[docID]
+	if !exists {
+		return "", false
+	}
+	return entry.ContentHash, true
+}
+
+// GetEntry returns full tracked metadata for (tenantID, docID) if recorded.
+func (s *IndexState) GetEntry(tenantID, docID string) (IndexEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	m, ok := s.entries[tenantID]
+	if !ok {
+		return IndexEntry{}, false
+	}
+	entry, exists := m[docID]
+	return entry, exists
 }
 
 // GetVersion returns the last synced version string for (tenantID, docID) if recorded.
 func (s *IndexState) GetVersion(tenantID, docID string) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	m, ok := s.versions[tenantID]
+	m, ok := s.entries[tenantID]
 	if !ok {
 		return "", false
 	}
-	v, exists := m[docID]
-	return v, exists
+	entry, exists := m[docID]
+	if !exists || entry.Version == "" {
+		return "", false
+	}
+	return entry.Version, true
 }
 
 // Seed populates IndexState from persisted Knowledge Engine document summaries.
@@ -97,15 +142,14 @@ func (s *IndexState) Seed(docs []model.IndexedDocumentSummary) int {
 		if tid == "" || did == "" || hash == "" {
 			continue
 		}
-		if s.docs[tid] == nil {
-			s.docs[tid] = make(map[string]string)
+		if s.entries[tid] == nil {
+			s.entries[tid] = make(map[string]IndexEntry)
 		}
-		s.docs[tid][did] = hash
-		if v := strings.TrimSpace(d.Version); v != "" {
-			if s.versions[tid] == nil {
-				s.versions[tid] = make(map[string]string)
-			}
-			s.versions[tid][did] = v
+		s.entries[tid][did] = IndexEntry{
+			ContentHash:  hash,
+			Version:      strings.TrimSpace(d.Version),
+			KBID:         normalizeKB(d.KBID),
+			SourceSystem: strings.TrimSpace(d.Source),
 		}
 		seeded++
 	}
@@ -117,7 +161,7 @@ func (s *IndexState) Count() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	total := 0
-	for _, m := range s.docs {
+	for _, m := range s.entries {
 		total += len(m)
 	}
 	return total
@@ -170,11 +214,31 @@ func HydrateIndexState(
 func (s *IndexState) Snapshot(tenantID string) map[string]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make(map[string]string)
-	for docID, hash := range s.docs[tenantID] {
-		out[docID] = hash
+	out := make(map[string]string, len(s.entries[tenantID]))
+	for docID, entry := range s.entries[tenantID] {
+		out[docID] = entry.ContentHash
 	}
 	return out
+}
+
+// SnapshotEntries returns a deep copy of indexed doc_id -> IndexEntry for a tenant.
+func (s *IndexState) SnapshotEntries(tenantID string) map[string]IndexEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]IndexEntry, len(s.entries[tenantID]))
+	for docID, entry := range s.entries[tenantID] {
+		out[docID] = entry
+	}
+	return out
+}
+
+// ReconcileOptions constrains reconciliation orphan detection to an explicit KB / source scope
+// and optionally disables orphan deletion for partial inventories.
+type ReconcileOptions struct {
+	KBID              string
+	SourceSystem      string
+	SourceSystems     []string
+	AllowOrphanDelete *bool
 }
 
 // Reconciler executes incremental ingest/delete and inventory consistency reconciliation.
@@ -259,9 +323,48 @@ func (r *Reconciler) IngestDelete(ctx context.Context, tenantID, docID string) (
 // Reconcile diffs sourceInventory against synced IndexState for tenantID, emits compensating
 // UPSERT/DELETE events, applies them, and guarantees 0 duplicate writes on repeat runs.
 func (r *Reconciler) Reconcile(ctx context.Context, tenantID string, sourceInventory []model.DocumentEnvelope) (model.ReconcileReport, error) {
+	return r.ReconcileWithOptions(ctx, tenantID, sourceInventory, ReconcileOptions{})
+}
+
+// ReconcileWithOptions diffs sourceInventory against synced IndexState for tenantID with optional
+// KB / source_system scoping and safe orphan deletion gating.
+func (r *Reconciler) ReconcileWithOptions(
+	ctx context.Context,
+	tenantID string,
+	sourceInventory []model.DocumentEnvelope,
+	opts ReconcileOptions,
+) (model.ReconcileReport, error) {
+	scopeKB := strings.TrimSpace(opts.KBID)
+	scopeSource := strings.TrimSpace(opts.SourceSystem)
+	allowedSources := make(map[string]struct{})
+	if scopeSource != "" {
+		allowedSources[scopeSource] = struct{}{}
+	}
+	for _, src := range opts.SourceSystems {
+		if trimmed := strings.TrimSpace(src); trimmed != "" {
+			allowedSources[trimmed] = struct{}{}
+		}
+	}
+	sortedAllowedSources := make([]string, 0, len(allowedSources))
+	for src := range allowedSources {
+		sortedAllowedSources = append(sortedAllowedSources, src)
+	}
+	sort.Strings(sortedAllowedSources)
+
+	allowOrphan := true
+	if opts.AllowOrphanDelete != nil {
+		allowOrphan = *opts.AllowOrphanDelete
+	}
+
 	report := model.ReconcileReport{
-		TenantID:   tenantID,
-		DriftItems: make([]model.DriftItem, 0),
+		TenantID:          tenantID,
+		ScopeKBID:         scopeKB,
+		ScopeSourceSystem: scopeSource,
+		AllowOrphanDelete: &allowOrphan,
+		DriftItems:        make([]model.DriftItem, 0),
+	}
+	if len(sortedAllowedSources) > 0 {
+		report.ScopeSourceSystems = sortedAllowedSources
 	}
 	if tenantID == "" {
 		return report, errors.New("tenant_id is required for reconciliation")
@@ -276,13 +379,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, tenantID string, sourceInven
 		if doc.TenantID != tenantID {
 			return report, errors.New("inventory document tenant_id does not match reconcile tenant_id")
 		}
+		if strings.TrimSpace(doc.KBID) == "" && scopeKB != "" {
+			doc.KBID = scopeKB
+		}
 		if err := doc.Validate(); err != nil {
 			return report, err
+		}
+		if scopeKB != "" && doc.KBID != scopeKB {
+			return report, errors.New("inventory document kb_id does not match reconcile kb_id scope")
+		}
+		if len(allowedSources) > 0 {
+			if _, ok := allowedSources[doc.Source]; !ok {
+				return report, errors.New("inventory document source does not match reconcile source_system scope")
+			}
 		}
 		sourceMap[doc.DocID] = doc
 	}
 
-	indexedMap := r.state.Snapshot(tenantID)
+	indexedEntries := r.state.SnapshotEntries(tenantID)
 
 	// Deterministic doc_id ordering
 	sourceIDs := make([]string, 0, len(sourceMap))
@@ -293,11 +407,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, tenantID string, sourceInven
 
 	for _, docID := range sourceIDs {
 		doc := sourceMap[docID]
-		indexedHash, exists := indexedMap[docID]
+		indexedEntry, exists := indexedEntries[docID]
 		if !exists {
 			report.MissingCount++
 			report.DriftItems = append(report.DriftItems, model.DriftItem{
 				DocID:        docID,
+				KBID:         doc.KBID,
+				SourceSystem: doc.Source,
 				DriftType:    "MISSING",
 				SourceHash:   doc.ContentHash,
 				CompensateOp: model.OpUpsert,
@@ -319,13 +435,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, tenantID string, sourceInven
 			} else {
 				report.DedupSkipped++
 			}
-		} else if indexedHash != doc.ContentHash {
+		} else if indexedEntry.ContentHash != doc.ContentHash {
 			report.StaleCount++
 			report.DriftItems = append(report.DriftItems, model.DriftItem{
 				DocID:        docID,
+				KBID:         doc.KBID,
+				SourceSystem: doc.Source,
 				DriftType:    "STALE_HASH",
 				SourceHash:   doc.ContentHash,
-				IndexedHash:  indexedHash,
+				IndexedHash:  indexedEntry.ContentHash,
 				CompensateOp: model.OpUpsert,
 			})
 			r.bus.ClearDedupForDoc(tenantID, docID)
@@ -350,20 +468,35 @@ func (r *Reconciler) Reconcile(ctx context.Context, tenantID string, sourceInven
 		}
 	}
 
-	// Detect orphaned documents present in index but removed from source inventory
-	indexedIDs := make([]string, 0, len(indexedMap))
-	for id := range indexedMap {
-		indexedIDs = append(indexedIDs, id)
-	}
-	sort.Strings(indexedIDs)
+	// Detect orphaned documents strictly within the declared reconciliation scope when orphan deletion is allowed.
+	if allowOrphan {
+		indexedIDs := make([]string, 0, len(indexedEntries))
+		for id := range indexedEntries {
+			indexedIDs = append(indexedIDs, id)
+		}
+		sort.Strings(indexedIDs)
 
-	for _, docID := range indexedIDs {
-		if _, stillPresent := sourceMap[docID]; !stillPresent {
+		for _, docID := range indexedIDs {
+			if _, stillPresent := sourceMap[docID]; stillPresent {
+				continue
+			}
+			entry := indexedEntries[docID]
+			if scopeKB != "" && normalizeKB(entry.KBID) != scopeKB {
+				continue
+			}
+			if len(allowedSources) > 0 {
+				if _, ok := allowedSources[strings.TrimSpace(entry.SourceSystem)]; !ok {
+					continue
+				}
+			}
+
 			report.DeletedCount++
 			report.DriftItems = append(report.DriftItems, model.DriftItem{
 				DocID:        docID,
+				KBID:         normalizeKB(entry.KBID),
+				SourceSystem: entry.SourceSystem,
 				DriftType:    "ORPHAN_DELETE",
-				IndexedHash:  indexedMap[docID],
+				IndexedHash:  entry.ContentHash,
 				CompensateOp: model.OpDelete,
 			})
 			r.bus.ClearDedupForDoc(tenantID, docID)
@@ -405,7 +538,12 @@ func (r *Reconciler) applyEvent(ctx context.Context, ev model.SyncEvent) error {
 		if err := r.applier.CompileUpsert(ctx, *ev.Envelope); err != nil {
 			return err
 		}
-		r.state.PutWithVersion(ev.TenantID, ev.DocID, ev.Envelope.ContentHash, ev.Envelope.Version)
+		r.state.PutEntry(ev.TenantID, ev.DocID, IndexEntry{
+			ContentHash:  ev.Envelope.ContentHash,
+			Version:      ev.Envelope.Version,
+			KBID:         ev.Envelope.KBID,
+			SourceSystem: ev.Envelope.Source,
+		})
 		return nil
 	case model.OpDelete:
 		if err := r.applier.DeleteDocument(ctx, ev.TenantID, ev.DocID); err != nil {

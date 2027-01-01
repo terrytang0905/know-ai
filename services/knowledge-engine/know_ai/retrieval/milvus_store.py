@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import sys
 import time
 from typing import Any, Callable
 
-from know_ai.models import CompiledChunk
+from know_ai.models import CompiledChunk, is_expired_at
 from know_ai.retrieval.vector import DeterministicDenseEmbedder, Embedder, VectorStore
 
 _PUBLIC_FALLBACK_SCOPE = "__public__"
@@ -368,10 +369,12 @@ class MilvusVectorStore(VectorStore):
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
         kb_ids: list[str] | None = None,
+        reference_time: datetime | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or top_k <= 0:
             return []
         kb_filter = {k.strip() for k in (kb_ids or []) if k and k.strip()}
+        ref_now = reference_time or datetime.now(timezone.utc)
         q_vec = self.embedder.embed_query(query)
         expr = build_milvus_filter(
             tenant_id=tenant_id,
@@ -379,10 +382,10 @@ class MilvusVectorStore(VectorStore):
             include_deprecated=include_deprecated,
         )
 
-        # Fetch generous headroom when KB scoping or Python predicates post-filter candidates
+        # Fetch generous headroom when KB scoping, expiration checks, or Python predicates post-filter candidates
         if kb_filter:
             limit = max(top_k * 10, 500)
-        elif predicate is not None:
+        elif predicate is not None or not include_deprecated:
             limit = max(top_k, top_k * 2)
         else:
             limit = top_k
@@ -404,6 +407,8 @@ class MilvusVectorStore(VectorStore):
             if not chunk.chunk_id and hit.get("id"):
                 chunk.chunk_id = str(hit["id"])
             if kb_filter and (chunk.kb_id or "default") not in kb_filter:
+                continue
+            if not include_deprecated and is_expired_at(chunk.expires_at, ref_now):
                 continue
             if predicate is not None and not predicate(chunk):
                 continue

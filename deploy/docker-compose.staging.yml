@@ -1,0 +1,43 @@
+# Know AI Phase 4B Staging Hardening Override
+# Usage:
+#   JWT_SECRET=<32+ byte secret> INTERNAL_AUTH_TOKEN=<shared internal secret> \
+#   CORS_ALLOWED_ORIGINS=https://knowai.staging.internal \
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml --profile app up -d
+#
+# Enforces:
+# 1. Fail-closed required JWT_SECRET & INTERNAL_AUTH_TOKEN (no defaults)
+# 2. Dev helpers disabled (ENABLE_DEV_AUTH_TOKEN=false, ENABLE_DEV_SAMPLES=false)
+# 3. Strict CORS allowlist (CORS_ALLOW_LOCALHOST=false)
+# 4. Internal services & middleware detached from host ports (only web entrypoint exposed)
+
+services:
+  kafka:
+    ports: !reset []
+
+  minio:
+    ports: !reset []
+
+  milvus:
+    ports: !reset []
+
+  neo4j:
+    ports: !reset []
+
+  knowledge-engine:
+    ports: !reset []
+    environment:
+      INTERNAL_AUTH_TOKEN: "${INTERNAL_AUTH_TOKEN:?INTERNAL_AUTH_TOKEN is required in staging}"
+      MAX_REQUEST_BODY_BYTES: "${MAX_REQUEST_BODY_BYTES:-16777216}"
+      LLM_TIMEOUT_SEC: "${LLM_TIMEOUT_SEC:-12.0}"
+
+  gateway-sync:
+    ports: !reset []
+    environment:
+      AUTH_MODE: "jwt"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET (min 32 bytes) is required in staging}"
+      INTERNAL_AUTH_TOKEN: "${INTERNAL_AUTH_TOKEN:?INTERNAL_AUTH_TOKEN is required in staging}"
+      ENABLE_DEV_AUTH_TOKEN: "false"
+      ENABLE_DEV_SAMPLES: "false"
+      CORS_ALLOW_LOCALHOST: "false"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+      ENGINE_TIMEOUT_MS: "${ENGINE_TIMEOUT_MS:-22000}"

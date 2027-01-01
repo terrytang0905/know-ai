@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import signal
+import sys
+import threading
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -15,6 +19,43 @@ from know_ai.compiler.parser import parse_uploaded_document
 from know_ai.engine import KnowledgeEngine
 from know_ai.eval.corpus_loader import default_repo_root, load_corpus_manifest
 from know_ai.models import DocumentEnvelope, KnowledgeBase, QueryRequest
+
+DEFAULT_MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024  # 16 MiB
+
+
+class PayloadTooLargeError(Exception):
+    """Raised when an incoming HTTP request body exceeds MAX_REQUEST_BODY_BYTES."""
+
+
+def _parse_max_body_bytes(override: int | None = None) -> int:
+    if override is not None:
+        if override <= 0:
+            raise ValueError("max_request_body_bytes must be > 0")
+        return int(override)
+    raw = os.environ.get("MAX_REQUEST_BODY_BYTES", "").strip()
+    if not raw:
+        return DEFAULT_MAX_REQUEST_BODY_BYTES
+    val = int(raw)
+    if val <= 0:
+        raise ValueError("MAX_REQUEST_BODY_BYTES must be > 0")
+    return val
+
+
+def _parse_acl_query(qs: dict[str, list[str]]) -> tuple[list[str] | None, bool]:
+    """Parse acl_scopes + is_admin/enforce_acl flags from internal query string."""
+    raw_scopes = qs.get("acl_scopes", [])
+    acl_scopes: list[str] | None = None
+    if raw_scopes:
+        acl_scopes = [
+            s.strip()
+            for item in raw_scopes
+            for s in item.split(",")
+            if s.strip()
+        ]
+    enforce_param = (qs.get("enforce_acl", [""])[0] or "").strip().lower()
+    is_admin_param = (qs.get("is_admin", [""])[0] or "").strip().lower()
+    enforce_acl = (enforce_param in {"1", "true", "yes"}) or (is_admin_param in {"0", "false", "no"})
+    return acl_scopes, enforce_acl
 
 
 def _load_ablation_report() -> dict[str, Any]:
@@ -46,8 +87,17 @@ def create_http_server(
     engine: KnowledgeEngine,
     host: str = "127.0.0.1",
     port: int = 8001,
+    *,
+    internal_auth_token: str | None = None,
+    max_request_body_bytes: int | None = None,
 ) -> ThreadingHTTPServer:
     """Create a zero-dependency threaded HTTP server serving internal Knowledge Engine APIs."""
+    expected_token = (
+        internal_auth_token
+        if internal_auth_token is not None
+        else os.environ.get("INTERNAL_AUTH_TOKEN", "")
+    ).strip()
+    max_body_bytes = _parse_max_body_bytes(max_request_body_bytes)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -65,9 +115,38 @@ def create_http_server(
             self.end_headers()
             self.wfile.write(body)
 
+        def _check_internal_auth(self, path: str) -> bool:
+            if path == "/healthz" or not expected_token:
+                return True
+            provided = (self.headers.get("X-Internal-Token") or "").strip()
+            if not provided or not hmac.compare_digest(
+                provided.encode("utf-8"),
+                expected_token.encode("utf-8"),
+            ):
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": "unauthorized: missing or invalid X-Internal-Token"},
+                )
+                return False
+            return True
+
         def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0"))
+            raw_len = (self.headers.get("Content-Length") or "0").strip()
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ValueError("Invalid Content-Length header") from exc
+            if length < 0:
+                raise ValueError("Invalid negative Content-Length header")
+            if length > max_body_bytes:
+                raise PayloadTooLargeError(
+                    f"Request body exceeds maximum allowed size of {max_body_bytes} bytes"
+                )
             raw = self.rfile.read(length) if length > 0 else b"{}"
+            if len(raw) > max_body_bytes:
+                raise PayloadTooLargeError(
+                    f"Request body exceeds maximum allowed size of {max_body_bytes} bytes"
+                )
             if not raw.strip():
                 return {}
             data = json.loads(raw.decode("utf-8"))
@@ -78,6 +157,8 @@ def create_http_server(
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
+            if not self._check_internal_auth(path):
+                return
             qs = parse_qs(parsed.query)
             tenant_id = (qs.get("tenant_id", [""])[0] or "").strip() or None
 
@@ -104,9 +185,17 @@ def create_http_server(
                 elif path == "/internal/documents":
                     kb_id = (qs.get("kb_id", [""])[0] or "").strip() or None
                     status = (qs.get("status", [""])[0] or "").strip() or None
+                    acl_scopes, enforce_acl = _parse_acl_query(qs)
+                    docs = engine.list_documents(
+                        tenant_id=tenant_id,
+                        kb_id=kb_id,
+                        status=status,
+                        acl_scopes=acl_scopes,
+                        enforce_acl=enforce_acl,
+                    )
                     self._send_json(
                         HTTPStatus.OK,
-                        {"documents": engine.list_documents(tenant_id=tenant_id, kb_id=kb_id, status=status)},
+                        {"doc_count": len(docs), "documents": docs},
                     )
                 elif path == "/internal/kbs":
                     self._send_json(HTTPStatus.OK, {"knowledge_bases": engine.list_kbs(tenant_id=tenant_id)})
@@ -156,13 +245,33 @@ def create_http_server(
                     if not kb_id or "/" in kb_id:
                         raise ValueError("Invalid kb_id path")
                     status = (qs.get("status", [""])[0] or "").strip() or None
-                    docs = engine.list_documents(tenant_id=tenant_id, kb_id=kb_id, status=status)
+                    acl_scopes, enforce_acl = _parse_acl_query(qs)
+                    docs = engine.list_documents(
+                        tenant_id=tenant_id,
+                        kb_id=kb_id,
+                        status=status,
+                        acl_scopes=acl_scopes,
+                        enforce_acl=enforce_acl,
+                    )
                     self._send_json(
                         HTTPStatus.OK,
-                        {"kb_id": kb_id, "tenant_id": tenant_id, "documents": docs},
+                        {
+                            "kb_id": kb_id,
+                            "tenant_id": tenant_id,
+                            "doc_count": len(docs),
+                            "documents": docs,
+                        },
                     )
                 elif path == "/internal/overview":
-                    self._send_json(HTTPStatus.OK, engine.overview(tenant_id=tenant_id))
+                    acl_scopes, enforce_acl = _parse_acl_query(qs)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        engine.overview(
+                            tenant_id=tenant_id,
+                            acl_scopes=acl_scopes,
+                            enforce_acl=enforce_acl,
+                        ),
+                    )
                 elif path == "/internal/eval/ablations":
                     self._send_json(HTTPStatus.OK, _load_ablation_report())
                 elif path == "/internal/corpus/samples":
@@ -179,6 +288,8 @@ def create_http_server(
         def do_DELETE(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
+            if not self._check_internal_auth(path):
+                return
             qs = parse_qs(parsed.query)
             tenant_id = (qs.get("tenant_id", [""])[0] or "").strip()
             try:
@@ -213,6 +324,8 @@ def create_http_server(
                     self._send_json(HTTPStatus.OK, result)
                 else:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown path: {path}"})
+            except PayloadTooLargeError as exc:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
             except PermissionError as exc:
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": str(exc)})
             except ValueError as exc:
@@ -222,6 +335,8 @@ def create_http_server(
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if not self._check_internal_auth(path):
+                return
             try:
                 payload = self._read_json()
                 if path == "/internal/compile_upsert":
@@ -328,6 +443,8 @@ def create_http_server(
                     self._send_json(HTTPStatus.OK, {"status": "registered", "tenant_id": tenant_id, "count": len(terms)})
                 else:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown path: {path}"})
+            except PayloadTooLargeError as exc:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
             except PermissionError as exc:
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
@@ -552,6 +669,23 @@ def create_fastapi_app(engine: KnowledgeEngine | None = None):
     return app
 
 
+def install_signal_handlers(server: ThreadingHTTPServer) -> None:
+    """Register SIGTERM/SIGINT handlers that gracefully drain in-flight HTTP requests."""
+    shutting_down = threading.Event()
+
+    def _handle_signal(signum: int, _frame: Any) -> None:
+        if shutting_down.is_set():
+            return
+        shutting_down.set()
+        sig_name = signal.Signals(signum).name if signum in signal.Signals._value2member_map_ else str(signum)
+        print(f"[know_ai] Received {sig_name}, draining in-flight requests...", file=sys.stderr, flush=True)
+        # server.shutdown() must run on a separate thread from serve_forever() to avoid deadlock.
+        threading.Thread(target=server.shutdown, name="know-ai-shutdown", daemon=True).start()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, _handle_signal)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Know AI Python Knowledge Engine HTTP server")
     parser.add_argument("--host", default=os.environ.get("KNOW_AI_HOST", "127.0.0.1"))
@@ -561,6 +695,7 @@ def main() -> None:
 
     engine = KnowledgeEngine.from_env(reference_time=args.reference_time or None)
     server = create_http_server(engine, host=args.host, port=args.port)
+    install_signal_handlers(server)
     actual_port = server.server_address[1]
     print(f"KNOW_AI_ENGINE_READY http://{args.host}:{actual_port}", flush=True)
     try:

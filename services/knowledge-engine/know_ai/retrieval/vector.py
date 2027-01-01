@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 import hashlib
 import math
 import os
 import re
 from typing import Any, Callable
 
-from know_ai.models import CompiledChunk
+from know_ai.models import CompiledChunk, is_expired_at
 from know_ai.text import tokenize
 
 DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
@@ -310,6 +311,7 @@ class VectorStore(ABC):
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
         kb_ids: list[str] | None = None,
+        reference_time: datetime | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         ...
 
@@ -367,10 +369,12 @@ class InMemoryVectorStore(VectorStore):
         acl_scopes: list[str] | None = None,
         include_deprecated: bool = False,
         kb_ids: list[str] | None = None,
+        reference_time: datetime | None = None,
     ) -> list[tuple[CompiledChunk, float]]:
         if not query or not self._chunks:
             return []
         kb_filter = {k.strip() for k in (kb_ids or []) if k and k.strip()}
+        ref_now = reference_time or datetime.now(timezone.utc)
         q_vec = self.embedder.embed_query(query)
         scored: list[tuple[CompiledChunk, float]] = []
         for cid, ch in self._chunks.items():
@@ -384,8 +388,11 @@ class InMemoryVectorStore(VectorStore):
                     continue
                 if "public" not in ch.acl_scopes and not user_scopes.intersection(ch.acl_scopes):
                     continue
-            if not include_deprecated and predicate is None and ch.lifecycle_status in {"deprecated", "expired"}:
-                continue
+            if not include_deprecated:
+                if predicate is None and ch.lifecycle_status in {"deprecated", "expired"}:
+                    continue
+                if is_expired_at(ch.expires_at, ref_now):
+                    continue
             if predicate is not None and not predicate(ch):
                 continue
             sim = cosine_similarity(q_vec, self._vectors[cid])

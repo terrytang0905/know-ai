@@ -1,5 +1,6 @@
 import { type ChangeEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { formatLifecycleZh } from "../i18n.zh";
 import type { AuthState, KnowledgeBase, OverviewDocument } from "../types";
 
 export function KnowledgeBaseManager({
@@ -22,13 +23,13 @@ export function KnowledgeBaseManager({
   const [docs, setDocs] = useState<OverviewDocument[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  // Create KB form
+  // 新建知识库表单
   const [newKbId, setNewKbId] = useState("");
   const [newKbName, setNewKbName] = useState("");
   const [newKbDesc, setNewKbDesc] = useState("");
   const [newKbScopes, setNewKbScopes] = useState("engineering, public");
 
-  // Upload doc form
+  // 上传文档表单
   const [uploadFilename, setUploadFilename] = useState("policy_note.md");
   const [uploadFormat, setUploadFormat] = useState("md");
   const [uploadDocId, setUploadDocId] = useState("");
@@ -89,7 +90,7 @@ export function KnowledgeBaseManager({
     const kid = newKbId.trim();
     const name = newKbName.trim() || kid;
     if (!kid) {
-      setError("Please provide a valid kb_id (e.g. finance-ops).");
+      setError("请输入有效的知识库 ID（例如 finance-ops）。");
       return;
     }
     setBusyAction("create-kb");
@@ -107,7 +108,7 @@ export function KnowledgeBaseManager({
         description: newKbDesc.trim(),
         default_acl_scopes: scopes.length > 0 ? scopes : ["public"],
       });
-      setNotice(`Created knowledge base "${created.kb_id}" (${created.name}).`);
+      setNotice(`已创建知识库空间「${created.kb_id}」（${created.name}）。`);
       setNewKbId("");
       setNewKbName("");
       setNewKbDesc("");
@@ -130,7 +131,7 @@ export function KnowledgeBaseManager({
     setNotice(null);
     try {
       const res = await api.deleteKB(tenantId, kbId);
-      setNotice(`Deleted knowledge base "${kbId}" (cascade-deleted ${String(res.deleted_docs ?? 0)} documents).`);
+      setNotice(`已删除知识库「${kbId}」，并级联清理其下 ${String(res.deleted_docs ?? 0)} 篇文档与对应索引。`);
       if (selectedKbId === kbId) {
         setSelectedKbId("default");
       }
@@ -163,7 +164,7 @@ export function KnowledgeBaseManager({
 
   async function handleUploadDocument() {
     if (!uploadContent.trim()) {
-      setError("Please select a file or paste document content before uploading.");
+      setError("请先选择本地文件或粘贴文档内容后再上传。");
       return;
     }
     setBusyAction("upload-doc");
@@ -184,7 +185,7 @@ export function KnowledgeBaseManager({
         acl_scopes: scopes.length > 0 ? scopes : ["public"],
       });
       setNotice(
-        `Uploaded "${res.doc_id}" (${res.format}) into KB "${res.kb_id}" — published=${String(res.published)}, applied=${res.applied}, dedup_skipped=${res.dedup_skipped}.`,
+        `已上传文档「${res.doc_id}」（格式 ${res.format}）至知识库「${res.kb_id}」：发布=${String(res.published)}，写入=${res.applied}，幂等跳过=${res.dedup_skipped}。`,
       );
       setUploadDocId("");
       setUploadDocFamily("");
@@ -204,7 +205,7 @@ export function KnowledgeBaseManager({
     setNotice(null);
     try {
       await api.deleteKBDocument(tenantId, selectedKbId, docId);
-      setNotice(`Deleted document "${docId}" from KB "${selectedKbId}" via EventBus.`);
+      setNotice(`已通过 EventBus 从知识库「${selectedKbId}」删除文档「${docId}」并同步清理索引。`);
       await loadKBs(tenantId);
       await loadDocs(selectedKbId, statusFilter, tenantId);
       onMutated?.();
@@ -217,10 +218,19 @@ export function KnowledgeBaseManager({
 
   return (
     <div data-testid="view-kbs">
+      <div className="info-strip" data-testid="kb-rules-info">
+        <strong>多知识库与多格式入库规则：</strong>
+        支持上传 <span className="mono">.md</span>（按章节结构分块）、<span className="mono">.txt</span>（按段落切分）、
+        <span className="mono">.csv</span>（自动保留表头并转为 Markdown 表格分块）与{" "}
+        <span className="mono">.json</span>（结构化展开分块），全部经由 EventBus 异步幂等入库。
+        <strong>安全提示：</strong>删除自定义知识库会<strong>级联清理其下全部文档、向量索引与图谱关系</strong>；
+        <span className="mono">default</span> 默认知识库受系统保护不可删除。
+      </div>
+
       {!canWrite && (
         <div className="alert warn" data-testid="kb-rbac-notice">
-          <strong>Read-only JWT Persona ({auth.persona}):</strong> Creating/deleting Knowledge Bases and uploading documents require{" "}
-          <span className="mono">admin</span> or <span className="mono">sync</span> role.
+          <strong>只读 JWT 身份（{auth.persona}）：</strong>新建/删除知识库以及上传/删除文档需要{" "}
+          <span className="mono">admin</span> 或 <span className="mono">sync</span> 角色；请在页面顶部切换为管理员身份。
         </div>
       )}
 
@@ -238,7 +248,7 @@ export function KnowledgeBaseManager({
       <div className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h2>Knowledge Base Spaces ({kbs.length})</h2>
+            <h2>知识库空间列表（共 {kbs.length} 个）</h2>
             <div className="btn-row">
               {!isJwtMode && (
                 <input
@@ -246,7 +256,7 @@ export function KnowledgeBaseManager({
                   value={tenantId}
                   onChange={(e) => setTenantId(e.target.value)}
                   style={{ width: 140 }}
-                  aria-label="Tenant ID"
+                  aria-label="租户 ID"
                 />
               )}
               <button
@@ -259,7 +269,7 @@ export function KnowledgeBaseManager({
                 }}
                 disabled={loading}
               >
-                Refresh
+                刷新列表
               </button>
             </div>
           </div>
@@ -283,22 +293,28 @@ export function KnowledgeBaseManager({
                       <span className="mono muted" style={{ fontSize: 12 }}>
                         ({kb.kb_id})
                       </span>
+                      {kb.kb_id === "default" && (
+                        <span className="badge" style={{ marginLeft: 6, fontSize: 10 }}>
+                          默认空间（不可删除）
+                        </span>
+                      )}
                     </div>
                     <div className="btn-row">
-                      <span className="badge info">{kb.doc_count} docs</span>
-                      <span className="badge purple">{kb.chunk_count} chunks</span>
+                      <span className="badge info">{kb.doc_count} 篇文档</span>
+                      <span className="badge purple">{kb.chunk_count} 个分块</span>
                       {kb.kb_id !== "default" && (
                         <button
                           type="button"
                           className="btn danger"
                           data-testid={`btn-delete-kb-${kb.kb_id}`}
+                          title="删除自定义知识库并级联清理其下全部文档与索引"
                           disabled={!canWrite || busyAction !== null}
                           onClick={(ev) => {
                             ev.stopPropagation();
                             void handleDeleteKB(kb.kb_id);
                           }}
                         >
-                          Delete KB
+                          删除知识库（级联清理）
                         </button>
                       )}
                     </div>
@@ -309,40 +325,40 @@ export function KnowledgeBaseManager({
                     </div>
                   )}
                   <div className="badge-row">
-                    <span className="badge ok">active: {kb.lifecycle_counts?.active ?? 0}</span>
-                    <span className="badge warn">conflicted: {kb.lifecycle_counts?.conflicted ?? 0}</span>
-                    <span className="badge err">deprecated: {kb.lifecycle_counts?.deprecated ?? 0}</span>
-                    <span className="badge">acl: {(kb.default_acl_scopes || []).join(", ")}</span>
+                    <span className="badge ok">生效: {kb.lifecycle_counts?.active ?? 0}</span>
+                    <span className="badge warn">冲突: {kb.lifecycle_counts?.conflicted ?? 0}</span>
+                    <span className="badge err">已废弃: {kb.lifecycle_counts?.deprecated ?? 0}</span>
+                    <span className="badge">默认 ACL: {(kb.default_acl_scopes || []).join(", ")}</span>
                   </div>
                 </div>
               );
             })}
-            {kbs.length === 0 && <div className="muted">No knowledge bases found for tenant {tenantId}.</div>}
+            {kbs.length === 0 && <div className="muted">当前租户 {tenantId} 暂无知识库空间。</div>}
           </div>
         </div>
 
         <div className="card">
           <div className="card-header">
-            <h2>Create Knowledge Base Space</h2>
+            <h2>新建知识库空间</h2>
           </div>
           <div className="form-grid">
             <label className="field">
-              KB ID (slug)
+              知识库 ID（英文短标识 slug）
               <input
                 type="text"
                 data-testid="input-new-kb-id"
-                placeholder="finance-ops"
+                placeholder="例如 finance-ops"
                 value={newKbId}
                 onChange={(e) => setNewKbId(e.target.value)}
                 disabled={!canWrite}
               />
             </label>
             <label className="field">
-              Display Name
+              展示名称
               <input
                 type="text"
                 data-testid="input-new-kb-name"
-                placeholder="Finance Operations"
+                placeholder="例如 财务与 SLA 规范库"
                 value={newKbName}
                 onChange={(e) => setNewKbName(e.target.value)}
                 disabled={!canWrite}
@@ -350,18 +366,18 @@ export function KnowledgeBaseManager({
             </label>
           </div>
           <label className="field" style={{ marginBottom: 10 }}>
-            Description
+            用途描述
             <input
               type="text"
               data-testid="input-new-kb-desc"
-              placeholder="Pricing tables, SLA policies, and treasury runbooks"
+              placeholder="例如 报价表、SLA 服务协议与资金操作手册"
               value={newKbDesc}
               onChange={(e) => setNewKbDesc(e.target.value)}
               disabled={!canWrite}
             />
           </label>
           <label className="field" style={{ marginBottom: 12 }}>
-            Default ACL Scopes (comma-separated)
+            默认 ACL 权限范围（英文逗号分隔）
             <input
               type="text"
               data-testid="input-new-kb-scopes"
@@ -377,7 +393,7 @@ export function KnowledgeBaseManager({
             disabled={!canWrite || busyAction !== null}
             onClick={() => void handleCreateKB()}
           >
-            {busyAction === "create-kb" ? "Creating..." : "Create Knowledge Base"}
+            {busyAction === "create-kb" ? "创建中..." : "创建知识库"}
           </button>
         </div>
       </div>
@@ -385,15 +401,15 @@ export function KnowledgeBaseManager({
       <div className="card">
         <div className="card-header">
           <h2>
-            Upload Document into <span className="mono">{selectedKbId}</span>
-            {selectedKb ? ` (${selectedKb.name})` : ""}
+            上传文档至「<span className="mono">{selectedKbId}</span>」
+            {selectedKb ? `（${selectedKb.name}）` : ""}
           </h2>
-          <span className="badge info">Formats: .md, .txt, .csv, .json → EventBus Sync</span>
+          <span className="badge info">支持 .md / .txt / .csv / .json → EventBus 异步同步</span>
         </div>
 
         <div className="form-grid-3">
           <label className="field">
-            Pick File (.md / .txt / .csv / .json)
+            选择本地文件（.md / .txt / .csv / .json）
             <input
               type="file"
               data-testid="input-upload-file"
@@ -403,7 +419,7 @@ export function KnowledgeBaseManager({
             />
           </label>
           <label className="field">
-            Filename
+            文件名
             <input
               type="text"
               data-testid="input-upload-filename"
@@ -413,46 +429,46 @@ export function KnowledgeBaseManager({
             />
           </label>
           <label className="field">
-            Format
+            解析格式
             <select
               data-testid="select-upload-format"
               value={uploadFormat}
               onChange={(e) => setUploadFormat(e.target.value)}
               disabled={!canWrite}
             >
-              <option value="md">Markdown (.md)</option>
-              <option value="txt">Plain Text (.txt)</option>
-              <option value="csv">CSV Table (.csv)</option>
-              <option value="json">Structured JSON (.json)</option>
+              <option value="md">Markdown 文档 (.md)</option>
+              <option value="txt">纯文本 (.txt)</option>
+              <option value="csv">CSV 表格 (.csv · 保留表头分块)</option>
+              <option value="json">结构化 JSON (.json)</option>
             </select>
           </label>
         </div>
 
         <div className="form-grid-4" style={{ marginTop: 10 }}>
           <label className="field">
-            Doc ID (optional)
+            文档 ID（可选）
             <input
               type="text"
               data-testid="input-upload-doc-id"
-              placeholder="auto-generated"
+              placeholder="留空自动生成"
               value={uploadDocId}
               onChange={(e) => setUploadDocId(e.target.value)}
               disabled={!canWrite}
             />
           </label>
           <label className="field">
-            Doc Family (optional)
+            文档族 Family（可选，同族支持版本替代）
             <input
               type="text"
               data-testid="input-upload-doc-family"
-              placeholder="policy-family"
+              placeholder="例如 policy-retention"
               value={uploadDocFamily}
               onChange={(e) => setUploadDocFamily(e.target.value)}
               disabled={!canWrite}
             />
           </label>
           <label className="field">
-            Version
+            版本号
             <input
               type="text"
               data-testid="input-upload-version"
@@ -462,7 +478,7 @@ export function KnowledgeBaseManager({
             />
           </label>
           <label className="field">
-            ACL Scopes (comma-separated)
+            ACL 权限范围（逗号分隔）
             <input
               type="text"
               data-testid="input-upload-acl-scopes"
@@ -474,11 +490,11 @@ export function KnowledgeBaseManager({
         </div>
 
         <label className="field" style={{ marginTop: 10, marginBottom: 12 }}>
-          Document Content (file contents or inline paste)
+          文档正文内容（选择本地文件自动读取，或直接粘贴）
           <textarea
             data-testid="input-upload-content"
             style={{ minHeight: 110, fontFamily: "var(--mono)", fontSize: 13 }}
-            placeholder="Paste Markdown, TXT, CSV, or JSON content here, or choose a local file above..."
+            placeholder="在此粘贴 Markdown、TXT、CSV 或 JSON 内容，或通过上方按钮选择本地文件..."
             value={uploadContent}
             onChange={(e) => setUploadContent(e.target.value)}
             disabled={!canWrite}
@@ -492,44 +508,45 @@ export function KnowledgeBaseManager({
           disabled={!canWrite || busyAction !== null}
           onClick={() => void handleUploadDocument()}
         >
-          {busyAction === "upload-doc" ? "Uploading via EventBus..." : `Upload into ${selectedKbId}`}
+          {busyAction === "upload-doc" ? "正在经 EventBus 上传..." : `上传文档至「${selectedKbId}」`}
         </button>
       </div>
 
       <div className="card">
         <div className="card-header">
           <h3>
-            Documents in <span className="mono">{selectedKbId}</span> ({docs.length})
+            知识库「<span className="mono">{selectedKbId}</span>」文档列表（共 {docs.length} 篇）
           </h3>
           <div className="btn-row">
             <label className="auth-label">
-              Lifecycle Filter
+              生命周期筛选
               <select
                 data-testid="select-kb-doc-status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="deprecated">Deprecated</option>
-                <option value="conflicted">Conflicted</option>
+                <option value="all">全部状态</option>
+                <option value="active">生效中 (active)</option>
+                <option value="deprecated">已废弃 (deprecated)</option>
+                <option value="conflicted">存在冲突 (conflicted)</option>
               </select>
             </label>
           </div>
         </div>
 
+        <div className="table-scroll-hint">窄屏下表格支持左右滑动查看完整列 ↔</div>
         <div className="table-wrap">
           <table data-testid="kb-docs-table">
             <thead>
               <tr>
-                <th>Doc ID</th>
-                <th>Family</th>
-                <th>Version</th>
-                <th>Format</th>
-                <th className="num">Chunks</th>
-                <th>ACL Scopes</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th>文档 ID</th>
+                <th>文档族</th>
+                <th>版本</th>
+                <th>格式</th>
+                <th className="num">分块数</th>
+                <th>ACL 权限</th>
+                <th>生命周期</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -555,7 +572,7 @@ export function KnowledgeBaseManager({
                             : "err"
                       }`}
                     >
-                      {d.lifecycle_status}
+                      {formatLifecycleZh(d.lifecycle_status)}
                     </span>
                   </td>
                   <td>
@@ -566,7 +583,7 @@ export function KnowledgeBaseManager({
                       disabled={!canWrite || busyAction !== null}
                       onClick={() => void handleDeleteDoc(d.doc_id)}
                     >
-                      Delete
+                      删除
                     </button>
                   </td>
                 </tr>
@@ -574,7 +591,7 @@ export function KnowledgeBaseManager({
               {docs.length === 0 && (
                 <tr>
                   <td colSpan={8} className="muted">
-                    No documents in KB &quot;{selectedKbId}&quot; matching filter &quot;{statusFilter}&quot;.
+                    知识库「{selectedKbId}」在当前筛选状态（{statusFilter}）下暂无文档。
                   </td>
                 </tr>
               )}

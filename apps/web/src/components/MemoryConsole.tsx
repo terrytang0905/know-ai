@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { MEMORY_TYPE_ZH, formatLifecycleZh } from "../i18n.zh";
 import type { AuthState, MemoryItem, MemorySearchResponse } from "../types";
 
 export function MemoryConsole({
@@ -20,7 +21,7 @@ export function MemoryConsole({
   const tenantId = isJwtMode && jwtTenant ? jwtTenant : devTenantId;
   const userId = isJwtMode && jwtSub ? jwtSub : devUserId;
 
-  // Write form state
+  // 写入记忆表单状态
   const [memoryType, setMemoryType] = useState("profile");
   const [memoryKey, setMemoryKey] = useState("");
   const [importance, setImportance] = useState("0.8");
@@ -28,11 +29,11 @@ export function MemoryConsole({
   const [sessionId, setSessionId] = useState("");
   const [content, setContent] = useState("");
 
-  // Search state
+  // 混合检索状态
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<MemorySearchResponse | null>(null);
 
-  // List & filter state
+  // 列表与筛选状态
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -66,7 +67,7 @@ export function MemoryConsole({
 
   async function handleWriteMemory() {
     if (!content.trim()) {
-      setError("Please enter memory content.");
+      setError("请输入要写入的记忆内容。");
       return;
     }
     setBusyAction("write");
@@ -84,13 +85,13 @@ export function MemoryConsole({
         session_id: sessionId.trim() || undefined,
       });
       if (res.deduplicated) {
-        setNotice(`Deduplicated: active memory ${res.memory.memory_id} already exists with identical content (0 duplicate writes).`);
+        setNotice(`幂等去重：生效记忆 ${res.memory.memory_id} 已存在相同内容（0 次重复写入）。`);
       } else if (res.superseded_memory_ids.length > 0) {
         setNotice(
-          `Created ${res.memory.memory_id} and superseded previous key "${res.memory.memory_key}" record(s): ${res.superseded_memory_ids.join(", ")}.`,
+          `已写入记忆 ${res.memory.memory_id}，并自动覆写同规范键「${res.memory.memory_key}」的旧记录：${res.superseded_memory_ids.join(", ")}。`,
         );
       } else {
-        setNotice(`Created ${res.memory.memory_type} memory ${res.memory.memory_id}.`);
+        setNotice(`已写入 ${MEMORY_TYPE_ZH[res.memory.memory_type] || res.memory.memory_type} 记忆 ${res.memory.memory_id}。`);
       }
       await loadMemories(tenantId, userId, statusFilter, typeFilter);
       onMutated?.();
@@ -103,7 +104,7 @@ export function MemoryConsole({
 
   async function handleSearch() {
     if (!searchQuery.trim()) {
-      setError("Please enter a memory search query.");
+      setError("请输入记忆检索查询词。");
       return;
     }
     setBusyAction("search");
@@ -128,7 +129,7 @@ export function MemoryConsole({
     try {
       const res = await api.consolidateMemories(tenantId, userId);
       setNotice(
-        `Consolidated memories for ${res.user_id}: expired=${res.expired_count}, deduped=${res.deduped_count}, rolled_up=${res.rolled_up_count}, summaries_created=${res.created_summary_ids.length}.`,
+        `已完成用户 ${res.user_id} 的记忆归并：清理过期=${res.expired_count}，去重=${res.deduped_count}，汇总情景=${res.rolled_up_count}，生成摘要=${res.created_summary_ids.length}。`,
       );
       await loadMemories(tenantId, userId, statusFilter, typeFilter);
       onMutated?.();
@@ -145,7 +146,7 @@ export function MemoryConsole({
     setNotice(null);
     try {
       await api.forgetMemory(tenantId, userId, memoryId);
-      setNotice(`Explicitly forgot memory ${memoryId} across vector and graph stores.`);
+      setNotice(`已从向量存储与图存储中永久遗忘记忆 ${memoryId}。`);
       await loadMemories(tenantId, userId, statusFilter, typeFilter);
       if (searchResult) {
         setSearchResult({
@@ -164,14 +165,22 @@ export function MemoryConsole({
   return (
     <div data-testid="view-memory">
       <div className="alert ok" data-testid="memory-identity-banner">
-        <strong>Isolated Agent Memory Namespace:</strong>{" "}
-        <span className="mono">tenant_id={tenantId}</span> ·{" "}
-        <span className="mono" data-testid="memory-active-user">user_id={userId}</span>
+        <strong>用户级隔离记忆空间：</strong>{" "}
+        <span className="mono">租户={tenantId}</span> ·{" "}
+        <span className="mono" data-testid="memory-active-user">用户={userId}</span>
         {isJwtMode && (
           <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>
-            (Pinned server-side to verified JWT sub claim — switch JWT Persona in top bar to verify strict cross-user isolation)
+            （服务端强制绑定已签名 JWT 的 sub 身份——可在页面顶部切换演示身份验证严格跨用户隔离）
           </span>
         )}
+      </div>
+
+      <div className="info-strip">
+        <strong>分层记忆机制说明：</strong>
+        支持<strong>画像偏好 (profile)</strong>、<strong>语义事实 (semantic)</strong> 与<strong>会话情景 (episodic)</strong>三层存储。
+        填写相同<strong>规范键 (Canonical Key)</strong> 写入新记忆时会自动将旧记录标记为 <span className="mono">superseded</span> 并记录图谱演进边；
+        <strong>执行记忆归并 (Consolidate)</strong> 会清理超期 TTL 记忆并将同会话情景汇总为摘要；
+        <strong>永久遗忘 (Forget)</strong> 会同步从向量存储与图存储彻底移除。
       </div>
 
       {error && (
@@ -188,48 +197,48 @@ export function MemoryConsole({
       <div className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h2>Write Layered Memory</h2>
-            <span className="badge info">Dedup + Key Superseding</span>
+            <h2>写入分层记忆</h2>
+            <span className="badge info">幂等去重 + 同键自动覆写</span>
           </div>
 
           {!isJwtMode && (
             <div className="form-grid" style={{ marginBottom: 10 }}>
               <label className="field">
-                Tenant ID
+                租户 ID
                 <input type="text" value={devTenantId} onChange={(e) => setDevTenantId(e.target.value)} />
               </label>
               <label className="field">
-                User ID
+                用户 ID
                 <input type="text" value={devUserId} onChange={(e) => setDevUserId(e.target.value)} />
               </label>
             </div>
           )}
 
-          <div className="form-grid-3">
+          <div className="form-grid-3" data-testid="memory-write-row-1">
             <label className="field">
-              Memory Type
+              记忆类型
               <select
                 data-testid="select-memory-type"
                 value={memoryType}
                 onChange={(e) => setMemoryType(e.target.value)}
               >
-                <option value="profile">Profile (preferences)</option>
-                <option value="semantic">Semantic (facts/knowledge)</option>
-                <option value="episodic">Episodic (session events)</option>
+                <option value="profile">画像偏好 (profile)</option>
+                <option value="semantic">语义事实 (semantic)</option>
+                <option value="episodic">会话情景 (episodic)</option>
               </select>
             </label>
-            <label className="field">
-              Canonical Key (optional, enables superseding)
+            <label className="field" title="规范键 (Canonical Key)：可选，写入相同 Key 时会自动将旧记录标记为 superseded 覆写">
+              规范键 Key（可选）
               <input
                 type="text"
                 data-testid="input-memory-key"
-                placeholder="e.g. report_tz"
+                placeholder="例如 report_tz"
                 value={memoryKey}
                 onChange={(e) => setMemoryKey(e.target.value)}
               />
             </label>
-            <label className="field">
-              Importance (0.0–1.0)
+            <label className="field" title="记忆重要度权重（0.0–1.0），参与混合检索综合打分">
+              重要度 (0.0–1.0)
               <input
                 type="text"
                 data-testid="input-memory-importance"
@@ -240,22 +249,22 @@ export function MemoryConsole({
           </div>
 
           <div className="form-grid">
-            <label className="field">
-              TTL Seconds (optional)
+            <label className="field" title="可选过期时间（秒），超期后归并任务会自动清理">
+              过期时间 TTL 秒（可选）
               <input
                 type="text"
                 data-testid="input-memory-ttl"
-                placeholder="e.g. 3600"
+                placeholder="例如 3600"
                 value={ttlSeconds}
                 onChange={(e) => setTtlSeconds(e.target.value)}
               />
             </label>
-            <label className="field">
-              Session ID (optional)
+            <label className="field" title="会话标识，用于情景记忆按会话归并摘要">
+              会话 ID（可选）
               <input
                 type="text"
                 data-testid="input-memory-session"
-                placeholder="e.g. sess-ops-1"
+                placeholder="例如 sess-ops-1"
                 value={sessionId}
                 onChange={(e) => setSessionId(e.target.value)}
               />
@@ -263,10 +272,10 @@ export function MemoryConsole({
           </div>
 
           <label className="field" style={{ marginBottom: 12 }}>
-            Memory Content
+            记忆内容
             <textarea
               data-testid="input-memory-content"
-              placeholder="e.g. User prefers scheduled reports in Asia/Shanghai timezone."
+              placeholder="例如：用户偏好每日巡检报告统一使用 Asia/Shanghai 时区输出。"
               value={content}
               onChange={(e) => setContent(e.target.value)}
             />
@@ -280,32 +289,33 @@ export function MemoryConsole({
               disabled={busyAction !== null}
               onClick={() => void handleWriteMemory()}
             >
-              {busyAction === "write" ? "Writing..." : "Write Memory"}
+              {busyAction === "write" ? "写入中..." : "写入记忆"}
             </button>
             <button
               type="button"
               className="btn"
               data-testid="btn-consolidate-memory"
+              title="清理已过期 TTL 记忆并汇总同会话的短期情景记忆"
               disabled={busyAction !== null}
               onClick={() => void handleConsolidate()}
             >
-              {busyAction === "consolidate" ? "Consolidating..." : "Consolidate Memories"}
+              {busyAction === "consolidate" ? "归并中..." : "执行记忆归并 (Consolidate)"}
             </button>
           </div>
         </div>
 
         <div className="card">
           <div className="card-header">
-            <h2>Hybrid Memory Search</h2>
-            <span className="badge purple">Lexical + Vector + Decay + Importance</span>
+            <h2>混合记忆检索</h2>
+            <span className="badge purple">词法 + 向量 + 时效衰减 + 重要度</span>
           </div>
 
           <label className="field" style={{ marginBottom: 10 }}>
-            Search Query
+            检索问题
             <input
               type="text"
               data-testid="input-memory-search"
-              placeholder="e.g. What is my preferred report timezone?"
+              placeholder="例如：我的巡检报告偏好哪个时区？"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -322,25 +332,26 @@ export function MemoryConsole({
               disabled={busyAction !== null}
               onClick={() => void handleSearch()}
             >
-              {busyAction === "search" ? "Searching..." : "Search My Memories"}
+              {busyAction === "search" ? "检索中..." : "检索我的记忆"}
             </button>
           </div>
 
           {searchResult && (
             <div data-testid="memory-search-results">
               <div className="muted mono" style={{ fontSize: 12, marginBottom: 8 }}>
-                hits={searchResult.hits.length} / candidates={searchResult.total_candidates} · {searchResult.latency_ms.toFixed(2)}ms
+                命中 {searchResult.hits.length} 条 / 候选 {searchResult.total_candidates} 条 · 耗时 {searchResult.latency_ms.toFixed(2)}ms
               </div>
+              <div className="table-scroll-hint">窄屏支持左右滑动 ↔</div>
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
-                      <th>Memory</th>
-                      <th className="num">Lex</th>
-                      <th className="num">Vec</th>
-                      <th className="num">Rec</th>
-                      <th className="num">Imp</th>
-                      <th className="num">Final</th>
+                      <th>记忆内容</th>
+                      <th className="num" title="词法匹配得分 (Lexical)">词法 (Lex)</th>
+                      <th className="num" title="语义向量相似度 (Vector)">向量 (Vec)</th>
+                      <th className="num" title="时间衰减新鲜度得分 (Recency)">时效 (Rec)</th>
+                      <th className="num" title="写入重要度权重 (Importance)">重要度 (Imp)</th>
+                      <th className="num" title="加权融合综合分 (Final)">综合分 (Final)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -348,7 +359,7 @@ export function MemoryConsole({
                       <tr key={h.memory_id} data-testid={`memory-hit-${h.memory_id}`}>
                         <td>
                           <div className="mono" style={{ fontSize: 11 }}>
-                            {h.memory_id} · <span className="badge info">{h.memory_type}</span>
+                            {h.memory_id} · <span className="badge info">{MEMORY_TYPE_ZH[h.memory_type] || h.memory_type}</span>
                             {h.memory_key ? ` · key=${h.memory_key}` : ""}
                           </div>
                           <div>{h.content}</div>
@@ -365,7 +376,7 @@ export function MemoryConsole({
                     {searchResult.hits.length === 0 && (
                       <tr>
                         <td colSpan={6} className="muted">
-                          No active matching memories for {userId}.
+                          当前用户 {userId} 暂无匹配的有效记忆。
                         </td>
                       </tr>
                     )}
@@ -380,33 +391,33 @@ export function MemoryConsole({
       <div className="card">
         <div className="card-header">
           <h3>
-            Stored Memories for <span className="mono">{userId}</span> ({memories.length})
+            用户「<span className="mono">{userId}</span>」的已存记忆（共 {memories.length} 条）
           </h3>
           <div className="btn-row">
             <label className="auth-label">
-              Type
+              类型筛选
               <select
                 data-testid="select-memory-type-filter"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
               >
-                <option value="all">All Types</option>
-                <option value="profile">Profile</option>
-                <option value="semantic">Semantic</option>
-                <option value="episodic">Episodic</option>
+                <option value="all">全部类型</option>
+                <option value="profile">画像偏好 (profile)</option>
+                <option value="semantic">语义事实 (semantic)</option>
+                <option value="episodic">会话情景 (episodic)</option>
               </select>
             </label>
             <label className="auth-label">
-              Status
+              状态筛选
               <select
                 data-testid="select-memory-status-filter"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="superseded">Superseded</option>
-                <option value="expired">Expired</option>
+                <option value="all">全部状态</option>
+                <option value="active">生效中 (active)</option>
+                <option value="superseded">已被覆写 (superseded)</option>
+                <option value="expired">已过期 (expired)</option>
               </select>
             </label>
             <button
@@ -414,22 +425,23 @@ export function MemoryConsole({
               className="btn"
               onClick={() => void loadMemories(tenantId, userId, statusFilter, typeFilter)}
             >
-              Refresh
+              刷新列表
             </button>
           </div>
         </div>
 
+        <div className="table-scroll-hint">窄屏下表格支持左右滑动查看完整列 ↔</div>
         <div className="table-wrap">
           <table data-testid="memory-table">
             <thead>
               <tr>
-                <th>ID &amp; Key</th>
-                <th>Type</th>
-                <th>Content</th>
-                <th className="num">Imp</th>
-                <th>Status</th>
-                <th>Updated</th>
-                <th>Action</th>
+                <th>记忆 ID 与规范键</th>
+                <th>记忆类型</th>
+                <th>记忆内容</th>
+                <th className="num">重要度</th>
+                <th>状态</th>
+                <th>更新时间</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -437,22 +449,22 @@ export function MemoryConsole({
                 <tr key={m.memory_id} data-testid={`memory-row-${m.memory_id}`}>
                   <td>
                     <div className="mono" style={{ fontSize: 12 }}>{m.memory_id}</div>
-                    {m.memory_key && <div className="mono muted" style={{ fontSize: 11 }}>key: {m.memory_key}</div>}
-                    {m.session_id && <div className="mono muted" style={{ fontSize: 11 }}>sess: {m.session_id}</div>}
+                    {m.memory_key && <div className="mono muted" style={{ fontSize: 11 }}>规范键: {m.memory_key}</div>}
+                    {m.session_id && <div className="mono muted" style={{ fontSize: 11 }}>会话: {m.session_id}</div>}
                   </td>
                   <td>
-                    <span className="badge info">{m.memory_type}</span>
+                    <span className="badge info">{MEMORY_TYPE_ZH[m.memory_type] || m.memory_type}</span>
                   </td>
                   <td>
                     <div>{m.content}</div>
                     {m.superseded_by && (
                       <div className="mono muted" style={{ fontSize: 11 }}>
-                        superseded_by: {m.superseded_by}
+                        已被覆写为: {m.superseded_by}
                       </div>
                     )}
                     {m.expires_at && (
                       <div className="mono muted" style={{ fontSize: 11 }}>
-                        expires_at: {m.expires_at}
+                        过期时间: {m.expires_at}
                       </div>
                     )}
                   </td>
@@ -467,7 +479,7 @@ export function MemoryConsole({
                             : "err"
                       }`}
                     >
-                      {m.status}
+                      {formatLifecycleZh(m.status)}
                     </span>
                   </td>
                   <td className="mono muted" style={{ fontSize: 11 }}>
@@ -478,10 +490,11 @@ export function MemoryConsole({
                       type="button"
                       className="btn danger"
                       data-testid={`btn-forget-${m.memory_id}`}
+                      title="显式永久遗忘并从向量存储与图存储中移除"
                       disabled={busyAction !== null}
                       onClick={() => void handleForget(m.memory_id)}
                     >
-                      Forget
+                      永久遗忘 (Forget)
                     </button>
                   </td>
                 </tr>
@@ -489,7 +502,7 @@ export function MemoryConsole({
               {memories.length === 0 && (
                 <tr>
                   <td colSpan={7} className="muted">
-                    No memories stored for {userId} matching current filters.
+                    用户 {userId} 在当前筛选条件下暂无已存储记忆。
                   </td>
                 </tr>
               )}
