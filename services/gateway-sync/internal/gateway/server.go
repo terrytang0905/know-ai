@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"know-ai/gateway-sync/internal/connectors"
 	"know-ai/gateway-sync/internal/model"
 	syncengine "know-ai/gateway-sync/internal/sync"
 )
@@ -60,6 +61,7 @@ type Server struct {
 	bus                syncengine.EventBus
 	state              *syncengine.IndexState
 	reconciler         *syncengine.Reconciler
+	connectors         *connectors.Manager
 	metrics            *MetricsTracker
 	auth               AuthConfig
 	mux                *http.ServeMux
@@ -119,11 +121,14 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 	if authCfg.JWTIssuer == "" {
 		authCfg.JWTIssuer = "know-ai"
 	}
+	reconciler := syncengine.NewReconciler(bus, state, engine)
+	connStore, _ := connectors.NewStateStore("")
 	s := &Server{
 		engine:             engine,
 		bus:                bus,
 		state:              state,
-		reconciler:         syncengine.NewReconciler(bus, state, engine),
+		reconciler:         reconciler,
+		connectors:         connectors.NewManager(connStore, reconciler),
 		metrics:            NewMetricsTracker(),
 		auth:               authCfg,
 		mux:                http.NewServeMux(),
@@ -139,6 +144,8 @@ func NewServerWithAuth(engine EngineClient, bus syncengine.EventBus, state *sync
 	s.mux.HandleFunc("/v1/auth/dev-token", s.handleDevToken)
 	s.mux.HandleFunc("/v1/ingest", s.handleIngest)
 	s.mux.HandleFunc("/v1/sync/reconcile", s.handleReconcile)
+	s.mux.HandleFunc("/v1/connectors", s.handleConnectors)
+	s.mux.HandleFunc("/v1/connectors/", s.handleConnectorSubroutes)
 	s.mux.HandleFunc("/v1/ontology", s.handleOntology)
 	s.mux.HandleFunc("/v1/query", s.handleQuery)
 	s.mux.HandleFunc("/v1/metrics", s.handleMetrics)
@@ -161,6 +168,21 @@ func (s *Server) SetLogger(logger *slog.Logger) {
 	if logger != nil {
 		s.logger = logger
 	}
+}
+
+// ConfigureConnectorStore switches the connector manager to persist state at stateFilePath.
+func (s *Server) ConfigureConnectorStore(stateFilePath string) error {
+	store, err := connectors.NewStateStore(strings.TrimSpace(stateFilePath))
+	if err != nil {
+		return err
+	}
+	s.connectors = connectors.NewManager(store, s.reconciler)
+	return nil
+}
+
+// ConnectorManager returns the gateway's enterprise data source connector manager.
+func (s *Server) ConnectorManager() *connectors.Manager {
+	return s.connectors
 }
 
 // SetAllowLocalhostCORS controls whether http://localhost:* and http://127.0.0.1:* are implicitly allowed by CORS.

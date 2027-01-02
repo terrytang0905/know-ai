@@ -104,6 +104,18 @@ func main() {
 
 	handler := gateway.NewServerWithAuth(engineClient, bus, state, authCfg)
 	handler.SetAllowedOrigins(gateway.ParseAllowedOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")))
+	if connStateFile := strings.TrimSpace(os.Getenv("CONNECTOR_STATE_FILE")); connStateFile != "" {
+		if err := handler.ConfigureConnectorStore(connStateFile); err != nil {
+			log.Fatalf("initialize connector state store (%s): %v", connStateFile, err)
+		}
+		log.Printf("connector state persistence enabled: %s", connStateFile)
+	}
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("CONNECTOR_SCHEDULER_ENABLED")), "false") {
+		handler.ConnectorManager().StartScheduler(schedCtx, 5*time.Second)
+	}
+	defer handler.ConnectorManager().StopScheduler()
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -130,6 +142,8 @@ func main() {
 	select {
 	case sig := <-sigCh:
 		log.Printf("received signal %s, shutting down", sig)
+		schedCancel()
+		handler.ConnectorManager().StopScheduler()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)

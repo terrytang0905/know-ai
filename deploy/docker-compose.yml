@@ -214,11 +214,20 @@ services:
     restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:8080:8080"
+    volumes:
+      - gateway_data:/var/lib/knowai
     environment:
       GATEWAY_ADDR: ":8080"
       GATEWAY_HEALTHCHECK_URL: "http://127.0.0.1:8080/readyz"
       ENGINE_BASE_URL: "http://knowledge-engine:8001"
       ENGINE_TIMEOUT_MS: "${ENGINE_TIMEOUT_MS:-22000}"
+      CONNECTOR_STATE_FILE: "${CONNECTOR_STATE_FILE:-/var/lib/knowai/connectors_state.json}"
+      CONNECTOR_SCHEDULER_ENABLED: "${CONNECTOR_SCHEDULER_ENABLED:-true}"
+      GIT_SYNC_TOKEN: "${GIT_SYNC_TOKEN:-}"
+      CONFLUENCE_API_TOKEN: "${CONFLUENCE_API_TOKEN:-}"
+      FEISHU_APP_ID: "${FEISHU_APP_ID:-}"
+      FEISHU_APP_SECRET: "${FEISHU_APP_SECRET:-}"
+      CONNECTOR_WEBHOOK_SECRET: "${CONNECTOR_WEBHOOK_SECRET:-}"
       INTERNAL_AUTH_TOKEN: "${INTERNAL_AUTH_TOKEN:-local-compose-dev-internal-token-replace-in-staging}"
       EVENT_BUS_BACKEND: "${EVENT_BUS_BACKEND:-kafka}"
       KAFKA_BROKERS: "${KAFKA_BROKERS_INTERNAL:-kafka:29092}"
@@ -271,6 +280,7 @@ services:
         condition: service_healthy
 
 volumes:
+  gateway_data:
   kafka_data:
   etcd_data:
   minio_data:

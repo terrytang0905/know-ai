@@ -10,6 +10,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /out/gateway ./cmd/gateway
 
 FROM ${DOCKER_LIBRARY_MIRROR}/alpine:3.21
+RUN apk add --no-cache git ca-certificates && mkdir -p /var/lib/knowai
 WORKDIR /app
 COPY --from=builder /out/gateway /app/gateway
 EXPOSE 8080
