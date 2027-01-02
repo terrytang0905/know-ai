@@ -88,6 +88,26 @@ export const GENERATION_MODE_ZH: Record<string, string> = {
   extractive_fallback: "护栏降级抽取 (extractive_fallback)",
 };
 
+export const CONNECTOR_TYPE_ZH: Record<string, string> = {
+  git: "Git 仓库",
+  confluence: "Confluence 知识库",
+  feishu: "飞书文档 / 知识库",
+};
+
+export const CONNECTOR_STATUS_ZH: Record<string, string> = {
+  succeeded: "成功 (succeeded)",
+  failed: "失败 (failed)",
+  dry_run: "干跑预览 (dry_run)",
+};
+
+export const CONNECTOR_MODE_ZH: Record<string, string> = {
+  incremental: "增量同步",
+  full: "全量对账",
+};
+
+export const CONNECTOR_SECURITY_NOTE_ZH =
+  "零明文密钥安全约束：凭据仅填写环境变量名（如 GIT_SYNC_TOKEN、CONFLUENCE_API_TOKEN、FEISHU_APP_ID / FEISHU_APP_SECRET），绝不明文保存密钥；持久化状态文件与接口响应永不输出真实令牌。";
+
 export const ABLATION_CONFIG_ZH: Record<string, { short: string; detail: string }> = {
   B0_vector_only: {
     short: "B0 仅确定性向量",

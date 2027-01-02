@@ -373,6 +373,7 @@ label.field {
 }
 
 input[type="text"],
+input[type="number"],
 input[type="file"],
 textarea,
 select {
@@ -387,6 +388,7 @@ select {
 }
 
 label.field > input[type="text"],
+label.field > input[type="number"],
 label.field > input[type="file"],
 label.field > textarea,
 label.field > select {

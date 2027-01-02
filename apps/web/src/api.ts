@@ -1,5 +1,11 @@
 import type {
   AblationReport,
+  ConnectorDeleteResponse,
+  ConnectorListResponse,
+  ConnectorRunsResponse,
+  ConnectorTestResult,
+  ConnectorUpsertPayload,
+  ConnectorView,
   ContextBundleResponse,
   CorpusSamplesResponse,
   DevTokenResponse,
@@ -21,6 +27,7 @@ import type {
   SkillListResponse,
   SkillRegisterResponse,
   SkillRouteResponse,
+  SyncRunRecord,
   UploadDocumentPayload,
   UploadDocumentResponse,
 } from "./types";
@@ -411,5 +418,85 @@ export const api = {
       headers,
       body: JSON.stringify({ ...payload, tenant_id: tenantId, user_id: userId }),
     });
+  },
+
+  listConnectors(tenantId?: string): Promise<ConnectorListResponse> {
+    const qs = tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : "";
+    return requestJSON<ConnectorListResponse>(`/v1/connectors${qs}`, {
+      headers: tenantId ? { "X-Tenant-ID": tenantId } : {},
+    });
+  },
+
+  upsertConnector(payload: ConnectorUpsertPayload): Promise<ConnectorView> {
+    return requestJSON<ConnectorView>("/v1/connectors", {
+      method: "POST",
+      headers: payload.tenant_id ? { "X-Tenant-ID": payload.tenant_id } : {},
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteConnector(
+    connectorId: string,
+    purgeDocs: boolean,
+    tenantId?: string,
+  ): Promise<ConnectorDeleteResponse> {
+    const params = new URLSearchParams();
+    if (tenantId) params.set("tenant_id", tenantId);
+    if (purgeDocs) params.set("purge_docs", "true");
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return requestJSON<ConnectorDeleteResponse>(
+      `/v1/connectors/${encodeURIComponent(connectorId)}${qs}`,
+      {
+        method: "DELETE",
+        headers: tenantId ? { "X-Tenant-ID": tenantId } : {},
+      },
+    );
+  },
+
+  testConnector(
+    connectorId: string,
+    tenantId?: string,
+  ): Promise<ConnectorTestResult> {
+    const qs = tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : "";
+    return requestJSON<ConnectorTestResult>(
+      `/v1/connectors/${encodeURIComponent(connectorId)}/test${qs}`,
+      {
+        method: "POST",
+        headers: tenantId ? { "X-Tenant-ID": tenantId } : {},
+      },
+    );
+  },
+
+  syncConnector(
+    connectorId: string,
+    payload: { mode: "incremental" | "full"; dry_run?: boolean },
+    tenantId?: string,
+  ): Promise<SyncRunRecord> {
+    const qs = tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : "";
+    return requestJSON<SyncRunRecord>(
+      `/v1/connectors/${encodeURIComponent(connectorId)}/sync${qs}`,
+      {
+        method: "POST",
+        headers: tenantId ? { "X-Tenant-ID": tenantId } : {},
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  listConnectorRuns(
+    connectorId: string,
+    limit = 20,
+    tenantId?: string,
+  ): Promise<ConnectorRunsResponse> {
+    const params = new URLSearchParams();
+    if (tenantId) params.set("tenant_id", tenantId);
+    if (limit > 0) params.set("limit", String(limit));
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return requestJSON<ConnectorRunsResponse>(
+      `/v1/connectors/${encodeURIComponent(connectorId)}/runs${qs}`,
+      {
+        headers: tenantId ? { "X-Tenant-ID": tenantId } : {},
+      },
+    );
   },
 };

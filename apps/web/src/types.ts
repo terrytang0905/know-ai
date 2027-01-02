@@ -529,3 +529,151 @@ export interface AblationReport {
   };
   splits: Record<string, Record<string, AblationConfigResult>>;
 }
+
+export type ConnectorType = "git" | "confluence" | "feishu";
+
+export interface ConnectorSettings {
+  repo_path?: string;
+  repo_url?: string;
+  branch?: string;
+  include_globs?: string[];
+  exclude_globs?: string[];
+  path_prefix?: string;
+  max_file_bytes?: number;
+  username?: string;
+  token_env?: string;
+  webhook_secret_env?: string;
+  base_url?: string;
+  space_key?: string;
+  api_mode?: "v2" | "v1" | string;
+  auth_mode?: "bearer" | "basic" | string;
+  email?: string;
+  page_limit?: number;
+  cql_filter?: string;
+  app_id_env?: string;
+  app_secret_env?: string;
+  space_id?: string;
+  folder_token?: string;
+  document_ids?: string[];
+  page_size?: number;
+}
+
+export interface ConnectorConfig {
+  connector_id: string;
+  type: ConnectorType;
+  name: string;
+  tenant_id: string;
+  kb_id: string;
+  source_system: string;
+  acl_scopes: string[];
+  enabled: boolean;
+  poll_interval_seconds?: number;
+  settings: ConnectorSettings;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SyncRunSummary {
+  mode: string;
+  dry_run: boolean;
+  is_full_snapshot: boolean;
+  scanned_count: number;
+  upserted_count: number;
+  deleted_count: number;
+  unchanged_count: number;
+  skipped_count: number;
+  events_emitted: number;
+  writes_applied: number;
+  dedup_skipped: number;
+  dlq_count: number;
+}
+
+export interface SyncRunRecord {
+  run_id: string;
+  tenant_id: string;
+  connector_id: string;
+  type: string;
+  mode: string;
+  dry_run: boolean;
+  status: "succeeded" | "failed" | "dry_run" | string;
+  is_full_snapshot: boolean;
+  started_at: string;
+  finished_at: string;
+  duration_ms: number;
+  cursor_before?: string;
+  cursor_after?: string;
+  scanned_count: number;
+  upserted_count: number;
+  deleted_count: number;
+  unchanged_count: number;
+  skipped_count: number;
+  events_emitted: number;
+  writes_applied: number;
+  dedup_skipped: number;
+  dlq_count: number;
+  planned_upserts?: string[];
+  planned_deletes?: string[];
+  error?: string;
+  notes?: string[];
+}
+
+export interface ConnectorCursorState {
+  tenant_id: string;
+  connector_id: string;
+  cursor?: string;
+  last_sync_at?: string;
+  last_mode?: string;
+  last_status?: string;
+  last_error?: string;
+  last_summary?: SyncRunSummary;
+  recent_runs?: SyncRunRecord[];
+}
+
+export interface ConnectorView {
+  config: ConnectorConfig;
+  credential_status: Record<string, boolean>;
+  state: ConnectorCursorState;
+  known_docs_count: number;
+  running: boolean;
+  webhook_url?: string;
+}
+
+export interface ConnectorTestResult {
+  ok: boolean;
+  type: string;
+  message: string;
+  details?: Record<string, unknown>;
+  latency_ms: number;
+}
+
+export interface ConnectorListResponse {
+  tenant_id: string;
+  connectors: ConnectorView[];
+}
+
+export interface ConnectorUpsertPayload {
+  connector_id: string;
+  type: ConnectorType;
+  name: string;
+  tenant_id?: string;
+  kb_id?: string;
+  source_system?: string;
+  acl_scopes: string[];
+  enabled: boolean;
+  poll_interval_seconds?: number;
+  settings: ConnectorSettings;
+}
+
+export interface ConnectorRunsResponse {
+  tenant_id: string;
+  connector_id: string;
+  runs: SyncRunRecord[];
+}
+
+export interface ConnectorDeleteResponse {
+  status: string;
+  tenant_id: string;
+  connector_id: string;
+  purge_docs: boolean;
+  purge_report?: Record<string, unknown>;
+}
